@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+.averitec-download.json
+debug.log
+.env
+run-*.log
+/data/semantic-model/model.onnx
+/data/semantic-model/config.json
+/data/semantic-model/tokenizer.json
+/On Record - STAT695.zip
+/On Record Preview.png
+/.github-project695/

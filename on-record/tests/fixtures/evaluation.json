@@ -1,0 +1,170 @@
+[
+  {
+    "id": "Apollo mixed",
+    "group": "reference controls",
+    "input": "Apollo 11 landed on the Moon in 1969. Apollo 11 landed on the Moon in 1972.",
+    "expected": ["supported", "contradicted"],
+    "source": "https://www.nasa.gov/learning-resources/for-kids-and-students/what-was-the-apollo-program/"
+  },
+  {
+    "id": "First crewed landing year",
+    "group": "reference controls",
+    "input": "Humans first landed on the Moon in 1969.",
+    "expected": ["supported"],
+    "source": "https://www.nasa.gov/learning-resources/for-kids-and-students/what-was-the-apollo-program/"
+  },
+  {
+    "id": "Hottest planet",
+    "group": "reference controls",
+    "input": "The hottest planet in the solar system is Mercury.",
+    "expected": ["contradicted"],
+    "source": "https://science.nasa.gov/solar-system/temperatures-across-our-solar-system/"
+  },
+  {
+    "id": "Planet classification",
+    "group": "reference controls",
+    "input": "Pluto is a dwarf planet.",
+    "expected": ["supported"],
+    "source": "https://science.nasa.gov/solar-system/planets/"
+  },
+  {
+    "id": "Moonlight negation",
+    "group": "reference controls",
+    "input": "The Moon does not reflect sunlight.",
+    "expected": ["contradicted"],
+    "source": "https://science.nasa.gov/moon/moonlight/"
+  },
+  {
+    "id": "Olympics wrong year",
+    "group": "reference controls",
+    "input": "The Tokyo 2020 Olympics took place in 2020.",
+    "expected": ["contradicted"],
+    "source": "https://www.olympics.com/ioc/news/tokyo-2020-five-years-on-a-legacy-in-use-across-the-city"
+  },
+  {
+    "id": "Web invention",
+    "group": "reference controls",
+    "input": "Tim Berners-Lee invented the World Wide Web in 1989.",
+    "expected": ["supported"],
+    "source": "https://home.cern/science/computing/the-birth-of-the-web/where-web-was-born/"
+  },
+  {
+    "id": "Wall from Moon",
+    "group": "reference controls",
+    "input": "The Great Wall of China can be seen from the Moon with the naked eye.",
+    "expected": ["contradicted"],
+    "source": "https://eol.jsc.nasa.gov/faq/"
+  },
+  {
+    "id": "Apollo wrong day",
+    "group": "nearby known facts",
+    "input": "Apollo 11 landed on the Moon on July 21, 1969 UTC.",
+    "expected": ["contradicted"],
+    "source": "https://www.nasa.gov/history/july-20-1969-one-giant-leap-for-mankind/"
+  },
+  {
+    "id": "Olympics specifically July",
+    "group": "nearby known facts",
+    "input": "The Tokyo 2020 Olympic Games opened on July 23, 2021.",
+    "expected": ["supported"],
+    "source": "https://www.olympics.com/ioc/news/tokyo-2020-five-years-on-a-legacy-in-use-across-the-city"
+  },
+  {
+    "id": "Red Cross corrected amount",
+    "group": "nearby known facts",
+    "input": "The Australian Red Cross had received $140 million in bushfire donations by February 16, 2020.",
+    "expected": ["supported"],
+    "source": "https://www.aap.com.au/factcheck/australian-bushfire-donations-post-makes-charity-cross/"
+  },
+  {
+    "id": "Planet with extra attribution",
+    "group": "missing context",
+    "input": "The editor testified that Venus is the hottest planet in the solar system.",
+    "expected": ["unverified"],
+    "note": "No identifiable editor, testimony, date or venue was provided. Verifying the planet’s temperature would leave the attribution unresolved."
+  },
+  {
+    "id": "Wall with photo",
+    "group": "missing context",
+    "input": "This photo shows that the Great Wall of China can be seen from the Moon with the naked eye.",
+    "expected": ["unverified"],
+    "note": "The input refers to a photo without supplying one."
+  },
+  {
+    "id": "Apollo question",
+    "group": "missing context",
+    "input": "Did Apollo 11 land on the Moon in 1969?",
+    "expected": ["unverified"],
+    "note": "Question rather than an asserted proposition."
+  },
+  {
+    "id": "Apollo compound",
+    "group": "missing context",
+    "input": "Apollo 11 landed on the Moon in 1969 and a local museum will display a new sample next month.",
+    "expected": ["unverified"],
+    "note": "No date or specific museum is provided for the second clause."
+  },
+  {
+    "id": "Local transport",
+    "group": "missing context",
+    "input": "The city council decided to launch a free ferry service next month.",
+    "expected": ["unverified"],
+    "note": "No municipality, date or decision record was provided."
+  },
+  {
+    "id": "Zodiac archive replay",
+    "group": "archive replays",
+    "input": "US space agency NASA has added a 13th star sign named \"Ophiuchus\" to the zodiac.",
+    "expected": ["contradicted"],
+    "source": "https://factcheck.afp.com/old-hoax-resurfaces-online-about-nasa-adding-13th-zodiac-sign-ophiuchus"
+  },
+  {
+    "id": "Milwaukee archive replay",
+    "group": "archive replays",
+    "input": "Milwaukee declared racism as a public health crisis in 2019.",
+    "expected": ["supported"],
+    "source": "https://www.politifact.com/factchecks/2020/jun/18/jeanette-kowalik/milwaukee-was-among-first-declare-racism-public-he/"
+  },
+  {
+    "id": "Milwaukee paraphrase",
+    "group": "archive paraphrases",
+    "input": "In 2019, Milwaukee officially declared racism a public health crisis.",
+    "expected": ["supported"],
+    "source": "https://www.politifact.com/factchecks/2020/jun/18/jeanette-kowalik/milwaukee-was-among-first-declare-racism-public-he/"
+  },
+  {
+    "id": "Grenfell paraphrase",
+    "group": "archive paraphrases",
+    "input": "A Labour council built Grenfell Tower in 2007–2008 while the national government was Labour and Sadiq Khan held the housing minister post.",
+    "expected": ["contradicted"],
+    "source": "https://fullfact.org/online/Grenfell-Tower-Labour/"
+  },
+  {
+    "id": "Prince paraphrase",
+    "group": "archive paraphrases",
+    "input": "The musician Prince put money into Nike back in 1971.",
+    "expected": ["contradicted"],
+    "source": "https://politifact.com/factchecks/2019/mar/15/facebook-posts/no-prince-did-not-invest-nike-or-design-first-air-/"
+  },
+  {
+    "id": "US cases paraphrase",
+    "group": "archive paraphrases",
+    "input": "Only 11 coronavirus cases had been confirmed in the United States by February 10th 2020.",
+    "expected": ["contradicted"],
+    "source": "https://www.factcheck.org/2020/02/will-the-new-coronavirus-go-away-in-april/"
+  },
+  {
+    "id": "Red Cross paraphrase",
+    "group": "archive paraphrases",
+    "input": "By February 16, 2020, the Australian Red Cross had received $150 million in bushfire donations.",
+    "expected": ["contradicted"],
+    "source": "https://www.aap.com.au/factcheck/australian-bushfire-donations-post-makes-charity-cross/"
+  },
+  {
+    "id": "Zodiac paraphrase",
+    "group": "archive paraphrases",
+    "input": "NASA added Ophiuchus as a new zodiac sign, bringing the total to 13.",
+    "expected": ["contradicted"],
+    "source": "https://factcheck.afp.com/old-hoax-resurfaces-online-about-nasa-adding-13th-zodiac-sign-ophiuchus"
+  }
+]

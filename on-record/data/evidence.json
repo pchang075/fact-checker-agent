@@ -1,0 +1,135 @@
+[
+  {
+    "id": "apollo-11-landing",
+    "publisher": "NASA",
+    "title": "What Was the Apollo Program?",
+    "url": "https://www.nasa.gov/learning-resources/for-kids-and-students/what-was-the-apollo-program/",
+    "summary": "NASA dates Apollo 11’s lunar landing to July 20, 1969. Armstrong and Aldrin descended to the surface while Collins stayed in lunar orbit.",
+    "year": 1969,
+    "supported": [
+      "Apollo 11 landed on the Moon in {year}",
+      "In {year}, Apollo 11 landed on the Moon",
+      "Apollo 11 landed on the Moon on July 20, {year}",
+      "Apollo 11 landed on the Moon in July {year}",
+      "The first crewed Moon landing took place in {year}",
+      "Humans first landed on the Moon in {year}"
+    ],
+    "contradicted": [
+      "Apollo 11 never landed on the Moon",
+      "Apollo 11 did not land on the Moon"
+    ]
+  },
+  {
+    "id": "planet-temperatures",
+    "publisher": "NASA",
+    "title": "Temperatures Across Our Solar System",
+    "url": "https://science.nasa.gov/solar-system/temperatures-across-our-solar-system/",
+    "summary": "NASA’s comparison of planetary temperatures places Venus first. Its dense atmosphere traps heat, raising the mean surface temperature above Mercury’s.",
+    "supported": [
+      "Venus is the hottest planet in the solar system",
+      "Venus is the hottest planet in our solar system",
+      "The hottest planet in the solar system is Venus",
+      "Venus is hotter than Mercury",
+      "Mercury is not the hottest planet in the solar system"
+    ],
+    "contradicted": [
+      "Mercury is the hottest planet in the solar system",
+      "Mercury is the hottest planet in our solar system",
+      "The hottest planet in the solar system is Mercury",
+      "Mercury is hotter than Venus",
+      "Venus is not the hottest planet in the solar system"
+    ]
+  },
+  {
+    "id": "solar-system-planets",
+    "publisher": "NASA",
+    "title": "About the Planets",
+    "url": "https://science.nasa.gov/solar-system/planets/",
+    "summary": "NASA lists eight planets orbiting the Sun. Following the IAU’s 2006 definition, Pluto is classified as a dwarf planet.",
+    "supported": [
+      "The solar system has eight planets",
+      "Our solar system has eight planets",
+      "The solar system has 8 planets",
+      "There are eight planets in the solar system",
+      "Pluto is a dwarf planet"
+    ],
+    "contradicted": [
+      "The solar system has nine planets",
+      "Our solar system has nine planets",
+      "The solar system has 9 planets",
+      "There are nine planets in the solar system",
+      "Pluto is the ninth planet in the solar system"
+    ]
+  },
+  {
+    "id": "moonlight",
+    "publisher": "NASA",
+    "title": "Moonlight",
+    "url": "https://science.nasa.gov/moon/moonlight/",
+    "summary": "NASA explains that the sunlight bouncing off the lunar surface produces the moonlight we see on Earth.",
+    "supported": [
+      "Moonlight is reflected sunlight",
+      "The Moon reflects sunlight",
+      "The Moon shines by reflecting sunlight",
+      "The Moon does not produce its own visible light"
+    ],
+    "contradicted": [
+      "The Moon produces its own moonlight",
+      "The Moon makes its own light",
+      "The Moon produces its own light",
+      "The Moon does not reflect sunlight"
+    ]
+  },
+  {
+    "id": "tokyo-2020-games",
+    "publisher": "International Olympic Committee",
+    "title": "Tokyo 2020 five years on",
+    "url": "https://www.olympics.com/ioc/news/tokyo-2020-five-years-on-a-legacy-in-use-across-the-city",
+    "summary": "The IOC records that the postponed Tokyo 2020 Olympic Games took place in 2021. The opening and closing ceremonies were on July 23 and August 8.",
+    "year": 2021,
+    "supported": [
+      "The Tokyo 2020 Olympics were held in {year}",
+      "The Tokyo 2020 Olympic Games were held in {year}",
+      "The Tokyo 2020 Olympics took place in {year}",
+      "The 2020 Tokyo Olympics took place in {year}",
+      "The 2020 Tokyo Olympics were held in {year}"
+    ],
+    "contradicted": [
+      "The Tokyo 2020 Olympics were canceled permanently"
+    ]
+  },
+  {
+    "id": "world-wide-web",
+    "publisher": "CERN",
+    "title": "Where the web was born",
+    "url": "https://home.cern/science/computing/the-birth-of-the-web/where-web-was-born/",
+    "summary": "CERN dates Tim Berners-Lee’s invention of the World Wide Web to 1989, when he was a scientist at the laboratory.",
+    "year": 1989,
+    "supported": [
+      "Tim Berners-Lee invented the World Wide Web",
+      "Tim Berners-Lee invented the World Wide Web in {year}",
+      "Tim Berners-Lee invented the World Wide Web at CERN in {year}",
+      "The World Wide Web was invented at CERN in {year}"
+    ],
+    "contradicted": [
+      "Tim Berners-Lee did not invent the World Wide Web"
+    ]
+  },
+  {
+    "id": "great-wall-from-the-moon",
+    "publisher": "NASA Johnson Space Center",
+    "title": "Gateway to Astronaut Photography of Earth · Frequently Asked Questions",
+    "url": "https://eol.jsc.nasa.gov/faq/",
+    "summary": "NASA’s astronaut photography team explains that a person looking from the Moon cannot pick out the Great Wall unaided. Images taken from a much lower orbit are a different observation.",
+    "supported": [
+      "The Great Wall of China cannot be seen from the Moon with the naked eye",
+      "The Great Wall of China is not visible from the Moon with the naked eye",
+      "You cannot see the Great Wall of China from the Moon with the naked eye"
+    ],
+    "contradicted": [
+      "The Great Wall of China can be seen from the Moon with the naked eye",
+      "The Great Wall of China is visible from the Moon with the naked eye",
+      "You can see the Great Wall of China from the Moon with the naked eye"
+    ]
+  }
+]
