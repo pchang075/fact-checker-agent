@@ -1,0 +1,10 @@
+groq
+python-dotenv
+pydantic
+httpx
+trafilatura
+streamlit
+tavily-python
+
+[dev]
+pytest
