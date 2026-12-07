@@ -16,7 +16,7 @@ __pycache__/
 .idea/
 
 # OS
-.DS_Stores
+.DS_Store
 
 # Git
 .git/
