@@ -1,4 +1,4 @@
-"""Optional Groq local-tool loop and an explicitly scripted offline replay."""
+"""Shared local-tool loop for hosted models and a scripted offline replay."""
 
 import json
 import os
@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 
 from archive import needs_context
 from article_fetch import ArticleError, fetch_article
+import gemini
 from gemini import validate_decision
 from news_search import search_reviews
 
@@ -66,6 +67,10 @@ class _Stop(Exception):
 
 def configured():
     return bool(os.environ.get("GROQ_API_KEY", "").strip())
+
+
+def available_providers():
+    return {"gemini": gemini.configured(), "groq": configured()}
 
 
 def _groq_turn(messages, final_only, deadline):
@@ -210,10 +215,11 @@ def _replay_turn(messages):
                  "The replay has no eligible passage for this claim.", "citations": []}, 3)
 
 
-def run_claim(claim, seeds, article_url="", *, replay=False):
+def run_claim(claim, seeds, article_url="", *, replay=False, provider="groq"):
     """Run one explicitly requested claim. A replay uses only packaged observations."""
     trace, sources = [], []
-    method = "Scripted ReAct replay" if replay else "Groq ReAct"
+    label = "Gemini" if provider == "gemini" else "Groq"
+    method = "Scripted ReAct replay" if replay else f"{label} ReAct"
     submitted_host = _host(article_url)
     deadline = time.monotonic() + _DEADLINE_SECONDS
     seen = set()
@@ -226,8 +232,20 @@ def run_claim(claim, seeds, article_url="", *, replay=False):
 
     if replay and claim.strip() != DEMO_CLAIM:
         return stop("The scripted replay covers only the published Texas outage example.")
-    if not replay and not configured():
-        return stop("Set GROQ_API_KEY to use live Groq tool calling.")
+    if not replay and not available_providers().get(provider):
+        key = "GEMINI_API_KEY" if provider == "gemini" else "GROQ_API_KEY"
+        return stop(f"Set {key} to use live {label} tool calling.")
+    model_turn = _groq_turn
+    if not replay and provider == "gemini":
+        from gemini_react import GeminiReAct, GeminiReActError
+
+        adapter = GeminiReAct(_TOOLS)
+
+        def model_turn(history, final_only, until):
+            try:
+                return adapter(history, final_only, until)
+            except GeminiReActError as err:
+                raise _Stop(str(err)) from err
     contextual = needs_context(claim)
     _register(sources, [] if replay else seeds, submitted_host, seed=True, contextual=contextual)
     messages = [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": json.dumps({
@@ -235,7 +253,7 @@ def run_claim(claim, seeds, article_url="", *, replay=False):
     try:
         for step in range(3):
             calls = (_replay_turn(messages) if replay else
-                     _bounded(deadline, _groq_turn, messages, step == 2, deadline))
+                     _bounded(deadline, model_turn, messages, step == 2, deadline))
             if not isinstance(calls, list) or len(calls) != 1:
                 return stop("The model must choose a single action per turn.")
             call = calls[0]

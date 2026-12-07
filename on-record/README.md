@@ -2,6 +2,8 @@
 
 On Record checks factual statements in pasted news text or a public article URL. Each result shows the original statement, an evidence verdict and links to the sources. The interface and automated explanations are in English.
 
+See the [teammate guide](TEAM_GUIDE.md) for a first run, the demo sequence, a complete file map, and a mapping to STAT 695 lecture topics.
+
 ## Run locally
 
 Use Python 3.10 or newer. Open this folder after cloning the repository or extracting the ZIP. On Windows, double-click **Launch On Record.cmd**. From a terminal in this folder, run:
@@ -12,15 +14,15 @@ python app.py --open
 
 The app normally runs at http://127.0.0.1:8765. When that port is busy, the launcher opens the app on a free port and prints its address. Keep the terminal open during the session. Press Ctrl+C to stop the server.
 
-The base app uses the Python standard library. Paste text and clear **Search online** for an offline demo. Public URL input needs a network connection. For subscription pages or pages that render text after loading scripts, paste the text.
+The base app uses the Python standard library. Paste text and clear **Search online** for an offline demo. Public URL input needs a network connection. If an article cannot be read, click **Paste article text** and use text that you can access in your browser.
 
 ## ReAct demonstration
 
 Select **Training replay** and run the built-in Texas power outage claim. It uses a scripted model response and a published evidence fixture with no network requests. The same agent controller records the selected search, source read, and validated conclusion. The report labels this a simulation.
 
-For a real model run, set `GROQ_API_KEY` in the environment before starting the app. `GROQ_MODEL` can override the default `openai/gpt-oss-20b`. Select **ReAct**, enable online search, and confirm sending the claim and evidence to Groq. ReAct checks the first candidate statement, applies decisive local evidence if available, and otherwise lets the model choose retrieval actions. The provider can apply account-specific quotas and charges. [Groq local tool calling](https://console.groq.com/docs/tool-use/local-tool-calling)
+For a hosted model run, set your API key in the terminal before starting a new instance. Select **ReAct · Gemini** with `GEMINI_API_KEY` or **ReAct · Groq** with `GROQ_API_KEY`, enable online search, and confirm sending the claim and evidence to that provider. The default models are `gemini-3.5-flash-lite` and `openai/gpt-oss-20b`. Override them with `GEMINI_REACT_MODEL` or `GROQ_MODEL`. ReAct checks the first candidate statement, applies decisive local evidence if available, and otherwise lets the model choose retrieval actions. The provider can apply account-specific quotas and charges. [Gemini API key setup](https://aistudio.google.com/docs/api-key) · [Gemini function calling](https://aistudio.google.com/docs/function-calling) · [Groq local tool calling](https://console.groq.com/docs/tool-use/local-tool-calling)
 
-The model can search published fact checks, read the body of a previously registered review, or submit a structured verdict. The controller sends the tool observations back to the model and caps retrieval at two tool calls. Decisive verdicts require a registered source and a verbatim evidence passage. Missing evidence, invalid citations, and provider failures can yield **Unverified**. The report shows the checked sources and observable tool actions.
+The model can search published fact checks, read the body of a previously registered review, or submit a structured verdict. The controller sends the tool observations back to the model and caps retrieval at two tool calls. Decisive verdicts require a registered source and a verbatim evidence passage. Missing evidence, invalid citations, and provider failures can yield **Unverified**. Look for **Agent actions** in the report. Its steps are chosen and executed automatically after you submit the claim.
 
 ### Enable the local English inference model
 

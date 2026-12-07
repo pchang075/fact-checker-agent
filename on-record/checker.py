@@ -75,7 +75,7 @@ def _unique_sources(sources):
     return list(result.values())
 
 
-def _check_claim(claim, article_url, live, engine="standard"):
+def _check_claim(claim, article_url, live, engine="standard", provider="groq"):
     warnings = []
 
     def answer(verdict, explanation, sources, method):
@@ -114,7 +114,8 @@ def _check_claim(claim, article_url, live, engine="standard"):
 
     if engine == "react":
         seeds = [] if needs_context(claim) else records[:3]
-        result = react_agent.run_claim(claim, seeds, article_url)
+        result = (react_agent.run_claim(claim, seeds, article_url, provider=provider)
+                  if provider == "gemini" else react_agent.run_claim(claim, seeds, article_url))
         return {"text": claim, **result}, warnings
 
     sources = records
@@ -166,17 +167,22 @@ def check_submission(payload):
         result = react_agent.run_claim(claim, [], replay=True)
         return _report({"title": "", "url": ""}, [({"text": claim, **result}, [])], 1, engine)
     if engine == "react":
-        if not live or payload.get("groq_consent") is not True:
-            raise ValueError("Enable online search and confirm that ReAct can send the claim and evidence to Groq.")
-        if not react_agent.configured():
-            raise ValueError("Live ReAct needs GROQ_API_KEY. Standard and Training replay are available.")
+        provider = payload.get("provider", "groq")
+        if provider not in ("groq", "gemini"):
+            raise ValueError("Choose Gemini or Groq for live ReAct.")
+        label, key = ("Gemini", "GEMINI_API_KEY") if provider == "gemini" else ("Groq", "GROQ_API_KEY")
+        old_consent = payload.get("groq_consent") if provider == "groq" else False
+        if not live or payload.get("provider_consent", old_consent) is not True:
+            raise ValueError(f"Enable online search and confirm that ReAct can send the claim and evidence to {label}.")
+        if not react_agent.available_providers()[provider]:
+            raise ValueError(f"Live {label} ReAct needs {key}. Standard and Training replay are available.")
 
     article = fetch_article(value.strip()) if mode == "url" else {"title": "", "url": "", "text": value}
     claims, eligible = selected_statements(article["text"])
     if not claims:
         raise ValueError("No readable statement found. Paste a full news claim.")
     if engine == "react":
-        results = [_check_claim(claims[0], article["url"], live, engine)]
+        results = [_check_claim(claims[0], article["url"], live, engine, provider)]
     else:
         with ThreadPoolExecutor(max_workers=min(3, len(claims))) as pool:
             results = list(pool.map(lambda claim: _check_claim(claim, article["url"], live), claims))

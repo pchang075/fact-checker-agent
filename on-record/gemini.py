@@ -11,8 +11,21 @@ class ModelUnavailable(RuntimeError):
     pass
 
 
+_session_key = ""
+
+
+def set_session_key(value):
+    if not isinstance(value, str):
+        raise ValueError("Enter a Gemini API key.")
+    candidate = value.strip()
+    if candidate and not re.fullmatch(r"[A-Za-z0-9._-]{20,256}", candidate):
+        raise ValueError("The API key format is invalid.")
+    global _session_key
+    _session_key = candidate
+
+
 def configured():
-    return bool(os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip())
+    return bool(api_key())
 
 
 SCHEMA = {
@@ -38,14 +51,19 @@ reviews use the annotator's substantive rationale, not just a label. Never inven
 Explain briefly in English. Keep any cited passage verbatim. State the relevant dates when available."""
 
 
-def _key():
-    return (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+def api_key():
+    return _session_key or os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()
 
 
-def read_evidence(claim, sources):
+def model_id():
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
     if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
         raise ModelUnavailable("GEMINI_MODEL must contain a Gemini model ID.")
+    return model
+
+
+def read_evidence(claim, sources):
+    model = model_id()
     items = [{"id": n, "title": s["title"], "publisher": s["publisher"],
               "excerpt": s["excerpt"]} for n, s in enumerate(sources)]
     body = {
@@ -56,7 +74,7 @@ def read_evidence(claim, sources):
     }
     request = Request(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "x-goog-api-key": _key()},
+        data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "x-goog-api-key": api_key()},
     )
     try:
         with urlopen(request, timeout=20) as response:

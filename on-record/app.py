@@ -13,6 +13,7 @@ from pathlib import Path
 import gemini
 import react_agent
 from archive import get_archive
+from article_fetch import ArticleError
 from checker import check_submission, semantic_available
 
 
@@ -31,7 +32,7 @@ class LocalServer(ThreadingHTTPServer):
 
 
 class RequestHandler(BaseHTTPRequestHandler):
-    server_version = "OnRecord/1.1"
+    server_version = "OnRecord/1.3"
 
     def setup(self):
         super().setup()
@@ -67,8 +68,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not self._local_host():
             return
         if self.path == "/api/status":
-            self._json(HTTPStatus.OK, {"gemini": gemini.configured(), "semantic": semantic_available(),
-                                       "react": react_agent.configured(), "replay_claim": react_agent.DEMO_CLAIM,
+            providers = react_agent.available_providers()
+            self._json(HTTPStatus.OK, {"gemini": providers["gemini"], "semantic": semantic_available(),
+                                       "react": providers["groq"], "react_providers": providers,
+                                       "replay_claim": react_agent.DEMO_CLAIM,
                                        "archive_count": len(get_archive().rows)})
             return
         asset = ASSETS.get(self.path)
@@ -81,21 +84,32 @@ class RequestHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local_host():
             return
-        if self.path != "/api/check":
+        if self.path not in ("/api/check", "/api/gemini-key"):
             self._json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
             return
         if self.headers.get_content_type() != "application/json":
             self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "Send an application/json request."})
             return
+        if self.path == "/api/gemini-key" and self.headers.get("Origin") != "http://" + self.headers["Host"]:
+            self._json(HTTPStatus.FORBIDDEN, {"error": "Use the Gemini settings on the local app page."})
+            return
         try:
             length = int(self.headers.get("Content-Length", ""))
-            if not 0 < length <= 500_000:
+            if not 0 < length <= (2048 if self.path == "/api/gemini-key" else 500_000):
                 raise ValueError("Invalid request length.")
             try:
                 payload = json.loads(self.rfile.read(length).decode("utf-8"))
             except (UnicodeError, json.JSONDecodeError, RecursionError) as err:
                 raise ValueError("The request must contain valid UTF-8 JSON.") from err
-            result = check_submission(payload)
+            if self.path == "/api/gemini-key":
+                if not isinstance(payload, dict) or set(payload) != {"key"}:
+                    raise ValueError("Enter a Gemini API key.")
+                gemini.set_session_key(payload["key"])
+                result = {"configured": gemini.configured()}
+            else:
+                result = check_submission(payload)
+        except ArticleError as err:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(err), "code": "article_fetch_failed"})
         except ValueError as err:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(err)})
         except TimeoutError:
