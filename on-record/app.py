@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import gemini
+import react_agent
 from archive import get_archive
 from checker import check_submission, semantic_available
 
@@ -30,7 +31,7 @@ class LocalServer(ThreadingHTTPServer):
 
 
 class RequestHandler(BaseHTTPRequestHandler):
-    server_version = "OnRecord/1.0"
+    server_version = "OnRecord/1.1"
 
     def setup(self):
         super().setup()
@@ -67,6 +68,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/status":
             self._json(HTTPStatus.OK, {"gemini": gemini.configured(), "semantic": semantic_available(),
+                                       "react": react_agent.configured(), "replay_claim": react_agent.DEMO_CLAIM,
                                        "archive_count": len(get_archive().rows)})
             return
         asset = ASSETS.get(self.path)
@@ -112,7 +114,7 @@ def running_here(port):
         connection.request("GET", "/")
         response = connection.getresponse()
         return (response.status == HTTPStatus.OK
-                and response.getheader("Server", "").startswith("OnRecord/"))
+                and response.getheader("Server", "").startswith(RequestHandler.server_version + " "))
     except (OSError, HTTPException):
         return False
     finally:
@@ -144,7 +146,12 @@ def main():
         if args.open and running_here(args.port):
             print(f"On Record is already running at {url}", flush=True)
             return 0 if open_browser(url) else 1
-        parser.exit(1, f"Could not bind to port {args.port}: {err}. Try --port 8766.\n")
+        if not args.open or not args.port:
+            parser.exit(1, f"Could not bind to port {args.port}: {err}. Try --port 0.\n")
+        try:
+            server = LocalServer(("127.0.0.1", 0), RequestHandler)
+        except OSError as fallback_error:
+            parser.exit(1, f"Could not start the local server: {fallback_error}.\n")
     url = f"http://127.0.0.1:{server.server_port}"
     print(f"On Record is running at {url}", flush=True)
     if args.open:

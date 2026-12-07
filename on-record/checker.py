@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 import gemini
+import react_agent
 from archive import get_archive, needs_context
 from article_fetch import fetch_article
 from evidence import SourceSearchError, local_check, search_sources
@@ -74,7 +75,7 @@ def _unique_sources(sources):
     return list(result.values())
 
 
-def _check_claim(claim, article_url, live):
+def _check_claim(claim, article_url, live, engine="standard"):
     warnings = []
 
     def answer(verdict, explanation, sources, method):
@@ -110,6 +111,12 @@ def _check_claim(claim, article_url, live):
         semantic_result = semantic_check(claim, records)
         if semantic_result:
             return {"text": claim, **semantic_result}, warnings
+
+    if engine == "react":
+        seeds = [] if needs_context(claim) else records[:3]
+        result = react_agent.run_claim(claim, seeds, article_url)
+        return {"text": claim, **result}, warnings
+
     sources = records
     if live:
         try:
@@ -142,20 +149,44 @@ def check_submission(payload):
     if not isinstance(payload, dict):
         raise ValueError("Please submit an article or claim.")
     mode, value, live = payload.get("mode"), payload.get("value"), payload.get("live", True)
+    engine = payload.get("engine", "standard")
     if mode not in ("text", "url") or not isinstance(value, str) or type(live) is not bool:
         raise ValueError("Use text or URL mode and provide a text value.")
+    if engine not in ("standard", "react", "replay"):
+        raise ValueError("Choose Standard, ReAct, or Training replay.")
     if not value.strip():
         raise ValueError("Enter a news claim or a public article URL.")
     if len(value) > (2048 if mode == "url" else MAX_TEXT):
         raise ValueError("The input is too long. Submit a shorter URL or a smaller section of the article.")
+
+    if engine == "replay":
+        if mode != "text" or live or value.strip() != react_agent.DEMO_CLAIM:
+            raise ValueError("Training replay checks its built-in example with online search off.")
+        claim = react_agent.DEMO_CLAIM
+        result = react_agent.run_claim(claim, [], replay=True)
+        return _report({"title": "", "url": ""}, [({"text": claim, **result}, [])], 1, engine)
+    if engine == "react":
+        if not live or payload.get("groq_consent") is not True:
+            raise ValueError("Enable online search and confirm that ReAct can send the claim and evidence to Groq.")
+        if not react_agent.configured():
+            raise ValueError("Live ReAct needs GROQ_API_KEY. Standard and Training replay are available.")
+
     article = fetch_article(value.strip()) if mode == "url" else {"title": "", "url": "", "text": value}
     claims, eligible = selected_statements(article["text"])
     if not claims:
         raise ValueError("No readable statement found. Paste a full news claim.")
-    with ThreadPoolExecutor(max_workers=min(3, len(claims))) as pool:
-        results = list(pool.map(lambda claim: _check_claim(claim, article["url"], live), claims))
+    if engine == "react":
+        results = [_check_claim(claims[0], article["url"], live, engine)]
+    else:
+        with ThreadPoolExecutor(max_workers=min(3, len(claims))) as pool:
+            results = list(pool.map(lambda claim: _check_claim(claim, article["url"], live), claims))
+    return _report(article, results, eligible, engine)
+
+
+def _report(article, results, eligible, engine):
     findings = [result for result, _ in results]
     warnings = list(dict.fromkeys(w for _, messages in results for w in messages))
     summary = {v: sum(c["verdict"] == v for c in findings) for v in ("supported", "contradicted", "unverified")}
     return {"title": article["title"], "url": article["url"], "claims": findings, "warnings": warnings,
-            "summary": summary, "scanned": len(findings), "eligible": eligible, "truncated": eligible > len(findings)}
+            "engine": engine, "demo": engine == "replay", "summary": summary,
+            "scanned": len(findings), "eligible": eligible, "truncated": eligible > len(findings)}

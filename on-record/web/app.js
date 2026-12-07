@@ -12,7 +12,11 @@ const verdictLabels = { supported: "Supported", contradicted: "Contradicted", un
 const $ = (selector) => document.querySelector(selector);
 const fields = { text: $("#article-text"), url: $("#article-url") };
 const verdicts = Object.keys(verdictLabels);
-const state = { mode: "text", gemini: false, busy: false, result: null, error: null };
+const state = {
+  mode: "text", engine: "standard", gemini: false, react: null, busy: false, result: null, error: null,
+  replayClaim: "Wind turbines were the primary cause of the February 2021 Texas power outages.",
+  replayDraft: null
+};
 
 function el(tag, className, value) {
   const node = document.createElement(tag);
@@ -49,6 +53,7 @@ function externalLink(url, title, className) {
 }
 
 function setMode(mode, moveFocus = false) {
+  if (state.engine === "replay" && mode !== "text") return;
   state.mode = mode;
   for (const key of Object.keys(fields)) {
     const active = key === mode;
@@ -62,6 +67,28 @@ function setMode(mode, moveFocus = false) {
   if (moveFocus) $("#tab-" + mode).focus();
 }
 
+function changeEngine() {
+  const previous = state.engine;
+  state.engine = $("#engine").value;
+  const live = $("#live");
+  if (state.engine === "replay") {
+    state.replayDraft = { mode: state.mode, text: fields.text.value, live: live.checked };
+    setMode("text");
+    fields.text.value = state.replayClaim;
+    live.checked = false;
+  } else if (previous === "replay") {
+    const draft = state.replayDraft;
+    fields.text.value = draft.text;
+    live.checked = draft.live;
+    setMode(draft.mode);
+    state.replayDraft = null;
+  }
+  $("#groq-opt-in").checked = false;
+  state.error = null;
+  drawError();
+  drawOptions();
+}
+
 function drawError() {
   const node = $("#form-error");
   node.hidden = !state.error;
@@ -70,15 +97,32 @@ function drawError() {
 
 function drawOptions() {
   const live = $("#live").checked;
-  let hint = "Check against saved evidence only.";
-  if (live) {
-    hint = state.gemini
-      ? "Sends claim terms to search services and sends claims and evidence to Gemini."
-      : "Sends claim terms to external search services.";
+  const replay = state.engine === "replay";
+  const react = state.engine === "react";
+  const readerConsent = $("#groq-opt-in");
+  const hintNode = $("#engine-hint");
+  hintNode.hidden = state.engine === "standard";
+  if (replay) {
+    hintNode.textContent = "Simulation · no live model call. Run the saved Texas power outage example to inspect its tool actions.";
+  } else if (react) {
+    hintNode.textContent = state.react === null ? "Checking Groq availability…"
+      : state.react ? "Checks the first candidate statement. If saved evidence is inconclusive, Groq can select tools and review the results."
+      : "Live ReAct is unavailable. Configure GROQ_API_KEY on the server and restart it, or choose Training replay.";
   }
+  let hint = live ? "Sends claim terms to external search services." : "Check against saved evidence only.";
+  if (react && !live) hint = "Turn on Search online to run ReAct.";
+  if (state.engine === "standard" && live && state.gemini) hint = "Sends claim terms to search services and sends claims and evidence to Gemini.";
+  if (replay) hint = "Training replay uses the saved example offline.";
   $("#live-hint").textContent = hint;
-  $("#submit span").textContent = state.busy ? "Checking…" : "Check claims";
-  for (const node of document.querySelectorAll("#check-form button, #check-form textarea, #check-form input, .example")) node.disabled = state.busy;
+  $("#groq-permission").hidden = !react;
+  $("#submit span").textContent = state.busy ? "Checking…" : replay ? "Run replay" : "Check claims";
+  for (const node of document.querySelectorAll("#check-form button, #check-form textarea, #check-form input, #engine")) node.disabled = state.busy;
+  for (const node of document.querySelectorAll(".example")) node.disabled = state.busy || replay;
+  $("#tab-url").disabled = state.busy || replay;
+  $("#live").disabled = state.busy || replay;
+  fields.text.readOnly = replay;
+  readerConsent.disabled = state.busy || !state.react;
+  $("#submit").disabled = state.busy || (react && (!state.react || !readerConsent.checked || !live));
   $("#check-form").setAttribute("aria-busy", String(state.busy));
 }
 
@@ -108,7 +152,23 @@ function drawSource(source) {
   return item;
 }
 
-function drawClaim(row, index) {
+function drawTrace(steps, demo) {
+  const trace = el("details", "trace");
+  trace.open = true;
+  trace.append(el("summary", "", demo ? "Simulated tool actions" : "Agent actions"));
+  const actions = { search_reviews: "Search reviews", read_review: "Read a review", finish: "Finish", stop: "Stop" };
+  const list = el("ol");
+  for (const step of steps) {
+    const item = el("li");
+    item.append(el("strong", "", actions[step.action] || step.action));
+    if (step.detail) item.append(document.createTextNode(" · " + step.detail));
+    list.append(item);
+  }
+  trace.append(list);
+  return trace;
+}
+
+function drawClaim(row, index, demo) {
   const card = el("article", "claim");
   const verdict = verdicts.includes(row.verdict) ? row.verdict : "unverified";
   const meta = el("div", "claim-meta");
@@ -117,6 +177,7 @@ function drawClaim(row, index) {
   const body = el("div");
   body.append(el("h3", "", row.text));
   if (row.explanation) body.append(el("p", "explanation", row.explanation));
+  if (Array.isArray(row.trace) && row.trace.length) body.append(drawTrace(row.trace, demo));
   if (Array.isArray(row.sources) && row.sources.length) {
     body.append(el("p", "sources-label", "Sources"));
     const list = el("ul", "source-list");
@@ -134,12 +195,14 @@ function drawReport() {
   if (state.busy || !state.result) {
     label.textContent = state.busy ? "Checking…" : "Awaiting input";
     const hint = el("p", "empty");
-    hint.append(icon("search"), el("span", "", state.busy ? "Checking claims and gathering evidence…" : "Your claim-by-claim findings and source links will appear here."));
+    const pending = state.engine === "replay" ? "Running the saved training replay…" : "Checking claims and gathering evidence…";
+    hint.append(icon("search"), el("span", "", state.busy ? pending : "Your claim-by-claim findings and source links will appear here."));
     target.append(hint);
     return;
   }
   const result = state.result;
   const claims = Array.isArray(result.claims) ? result.claims : [];
+  if (result.demo) target.append(el("p", "simulation", "Simulation · no live model call. The verdict and actions below replay the saved training example."));
   label.textContent = Number.isInteger(result.eligible)
     ? "Reviewed " + (result.scanned ?? claims.length) + " of " + result.eligible + " candidate statements"
     : claims.length + " " + (claims.length === 1 ? "claim reviewed" : "claims reviewed");
@@ -162,7 +225,7 @@ function drawReport() {
   if (result.truncated) target.append(el("p", "notice", "Only part of the input was reviewed. Check smaller sections to cover the remaining text."));
   for (const warning of warnings) target.append(el("p", "notice", warning));
   if (!claims.length) target.append(el("p", "empty", "No checkable claims were returned. Try a specific factual statement."));
-  claims.forEach((row, index) => target.append(drawClaim(row, index)));
+  claims.forEach((row, index) => target.append(drawClaim(row, index, result.demo)));
 }
 
 function drawExamples() {
@@ -192,6 +255,9 @@ function showError(message, field) {
 async function submit(event) {
   event.preventDefault();
   if (state.busy) return;
+  if (state.engine === "react" && (!state.react || !$("#live").checked || !$("#groq-opt-in").checked)) {
+    return showError("Live ReAct requires a configured Groq key, Search online, and your permission to send the claims and evidence.");
+  }
   const field = fields[state.mode];
   const value = field.value.trim();
   if (!value) return showError(state.mode === "url" ? "Enter the full URL of a public article." : "Paste an article or claim to check.", field);
@@ -201,10 +267,13 @@ async function submit(event) {
   state.result = null;
   state.busy = true;
   drawError(); drawOptions(); drawReport();
-  $("#announcement").textContent = "Checking claims and gathering evidence…";
+  $("#announcement").textContent = state.engine === "replay" ? "Running training replay…" : "Checking claims and gathering evidence…";
   try {
+    const input = { mode: state.mode, value, live: $("#live").checked, engine: state.engine };
+    if (input.engine === "react") input.groq_consent = $("#groq-opt-in").checked;
     const response = await fetch("/api/check", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: state.mode, value, live: $("#live").checked })
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
     });
     const data = await response.json();
     if (!response.ok || !Array.isArray(data.claims)) {
@@ -212,11 +281,12 @@ async function submit(event) {
       showError(detail || "The check could not be completed. Please try again.");
       return;
     }
-    state.result = data;
+    state.result = { ...data, demo: data.demo === true || state.engine === "replay" };
   } catch {
     showError("Could not connect to the checker. Confirm that the local server is running, then try again.");
   } finally {
     state.busy = false;
+    $("#groq-opt-in").checked = false;
     drawOptions(); drawReport();
     $("#announcement").textContent = state.result ? "Evidence report ready." : "";
     if (state.result) $("#report").focus();
@@ -233,10 +303,18 @@ for (const mode of Object.keys(fields)) {
   });
 }
 $("#live").addEventListener("change", drawOptions);
+$("#engine").addEventListener("change", changeEngine);
+$("#groq-opt-in").addEventListener("change", drawOptions);
 $("#check-form").addEventListener("submit", submit);
 drawExamples();
 drawOptions();
 drawReport();
 fetch("/api/status").then((response) => response.ok ? response.json() : null).then((data) => {
-  if (data) { state.gemini = Boolean(data.gemini); drawOptions(); }
-}).catch(() => {});
+  state.gemini = Boolean(data?.gemini);
+  state.react = Boolean(data?.react);
+  if (typeof data?.replay_claim === "string" && data.replay_claim.trim()) {
+    state.replayClaim = data.replay_claim;
+    if (state.engine === "replay" && !state.busy) fields.text.value = state.replayClaim;
+  }
+  drawOptions();
+}).catch(() => { state.react = false; drawOptions(); });

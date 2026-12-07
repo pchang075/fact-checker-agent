@@ -33,8 +33,19 @@
       </section>
       <div class="workbench">
         <section class="entry panel" aria-labelledby="entry-heading">
-          <h2 id="entry-heading">Check a story</h2>
           <form id="check-form" novalidate>
+            <div class="entry-head">
+              <h2 id="entry-heading">Check a story</h2>
+              <div class="engine-picker">
+                <label for="engine">Analysis mode</label>
+                <select id="engine">
+                  <option value="standard" selected>Standard</option>
+                  <option value="react">ReAct · Groq</option>
+                  <option value="replay">Training replay</option>
+                </select>
+              </div>
+            </div>
+            <p id="engine-hint" class="engine-hint" role="status" hidden></p>
             <div class="tabs" role="tablist" aria-label="Input type">
               <button id="tab-text" role="tab" type="button" aria-selected="true" aria-controls="panel-text"><svg class="icon" aria-hidden="true"><use href="#i-text"/></svg><span>Paste text</span></button>
               <button id="tab-url" role="tab" type="button" aria-selected="false" aria-controls="panel-url" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg><span>Article link</span></button>
@@ -47,6 +58,12 @@
               <label for="article-url">Public article URL</label>
               <input id="article-url" type="url" inputmode="url" autocomplete="off" placeholder="https://…" spellcheck="false">
               <p class="field-hint">If a publisher blocks access, paste the article text instead.</p>
+            </div>
+            <div id="groq-permission" hidden>
+              <label class="check-label" for="groq-opt-in">
+                <input id="groq-opt-in" type="checkbox" autocomplete="off">
+                <span>Allow Groq to process the claims and evidence for this check.</span>
+              </label>
             </div>
             <div class="action-row">
               <div>

@@ -10,9 +10,17 @@ Use Python 3.10 or newer. Open this folder after cloning the repository or extra
 python app.py --open
 ~~~
 
-The app runs at http://127.0.0.1:8765. Keep the terminal open during the session. For a busy port, run `python app.py --port 8766 --open`. Press Ctrl+C to stop the server.
+The app normally runs at http://127.0.0.1:8765. When that port is busy, the launcher opens the app on a free port and prints its address. Keep the terminal open during the session. Press Ctrl+C to stop the server.
 
 The base app uses the Python standard library. Paste text and clear **Search online** for an offline demo. Public URL input needs a network connection. For subscription pages or pages that render text after loading scripts, paste the text.
+
+## ReAct demonstration
+
+Select **Training replay** and run the built-in Texas power outage claim. It uses a scripted model response and a published evidence fixture with no network requests. The same agent controller records the selected search, source read, and validated conclusion. The report labels this a simulation.
+
+For a real model run, set `GROQ_API_KEY` in the environment before starting the app. `GROQ_MODEL` can override the default `openai/gpt-oss-20b`. Select **ReAct**, enable online search, and confirm sending the claim and evidence to Groq. ReAct checks the first candidate statement, applies decisive local evidence if available, and otherwise lets the model choose retrieval actions. The provider can apply account-specific quotas and charges. [Groq local tool calling](https://console.groq.com/docs/tool-use/local-tool-calling)
+
+The model can search published fact checks, read the body of a previously registered review, or submit a structured verdict. The controller sends the tool observations back to the model and caps retrieval at two tool calls. Decisive verdicts require a registered source and a verbatim evidence passage. Missing evidence, invalid citations, and provider failures can yield **Unverified**. The report shows the checked sources and observable tool actions.
 
 ### Enable the local English inference model
 
@@ -25,7 +33,7 @@ python tools/install_semantic_model.py
 
 The app performs inference on CPU. Check `/api/status` for `"semantic": true`. The reference library, exact archive matches and source retrieval work with the base app. [Model provenance](data/semantic-model/NOTICE.md)
 
-### Enable optional Gemini evidence review
+### Enable optional Gemini evidence review in Standard mode
 
 Set `GEMINI_API_KEY` in the terminal environment and launch the app from that terminal. `GEMINI_MODEL` can override the default `gemini-3.5-flash-lite`. With **Search online** selected, the app sends short queries to FactCheck.org and Wikipedia. If Gemini is configured and usable excerpts were found, the app also sends the statement and relevant evidence to Gemini. API usage is subject to the account's quota and billing. [Gemini API reference](https://ai.google.dev/api/generate-content)
 
