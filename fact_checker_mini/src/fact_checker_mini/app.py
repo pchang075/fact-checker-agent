@@ -331,7 +331,7 @@ def main() -> None:
 
     st.title("News Fact Checker")
     st.write(
-        "Provide a claim, article link, or text excerpt "
+        "Provide a claim, text excerpt, or article link "
         "to investigate factual claims using web evidence."
     )
     st.caption(
@@ -373,7 +373,7 @@ def main() -> None:
 
     with st.form("fact_check_form"):
         content = st.text_area(
-            "Statement(s), URL, or text excerpt",
+            "Statement(s), text excerpt, or URL",
             placeholder=(
                 "https://example.com/article\n\n"
             ),
