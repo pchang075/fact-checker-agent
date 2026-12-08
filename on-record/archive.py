@@ -8,6 +8,8 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from similarity import rank_archive_matches
+
 
 LABELS = {"Supported": "supported", "Refuted": "contradicted"}
 STOP = set("a an the i in on to it its by is are was were be as that this there at for from he her his they their with has have had and of or".split())
@@ -65,8 +67,8 @@ class Archive:
     def lookup(self, claim):
         exact = self.exact.get(normalized(claim), [])
         if exact:
-            rows = [self.rows[i] for i in exact]
-            return True, [_review(r) for r in rows]
+            sources = [_review(self.rows[i]) for i in exact]
+            return True, rank_archive_matches(claim, sources, rerank=False)
         words = set(terms(claim))
         scores, matched = Counter(), Counter()
         for word in sorted(words):
@@ -88,7 +90,7 @@ class Archive:
             candidates.append(_review(row))
             if len(candidates) == 3:
                 break
-        return False, candidates
+        return False, rank_archive_matches(claim, candidates)
 
 
 @lru_cache(maxsize=1)

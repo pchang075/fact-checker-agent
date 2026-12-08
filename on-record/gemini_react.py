@@ -5,8 +5,6 @@ Signature handling: https://ai.google.dev/gemini-api/docs/generate-content/thoug
 """
 
 import json
-import os
-import re
 import time
 from dataclasses import dataclass
 from http.client import HTTPException
@@ -63,15 +61,15 @@ class GeminiReAct:
             contents.extend([turn.native_content, {"role": "user", "parts": [{"functionResponse": native_response}]}])
         return contents
 
-    def __call__(self, messages, final_only, deadline):
+    def __call__(self, messages, final_only, deadline, *, allowed_names=None):
         try:
             key = gemini.api_key()
             if not key:
                 raise GeminiReActError("Set GEMINI_API_KEY or GOOGLE_API_KEY to use live Gemini.")
-            model = os.getenv("GEMINI_REACT_MODEL", "").strip() or gemini.model_id()
-            if not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", model):
-                raise GeminiReActError("The Gemini ReAct model ID is invalid.")
-            declarations = [d for d in self._declarations if not final_only or d["name"] == "finish"]
+            model = gemini.react_model_id()
+            if final_only:
+                allowed_names = ("finish",)
+            declarations = [d for d in self._declarations if allowed_names is None or d["name"] in allowed_names]
             allowed = [d["name"] for d in declarations]
             body = {
                 "systemInstruction": {"parts": [{"text": messages[0]["content"]}]},

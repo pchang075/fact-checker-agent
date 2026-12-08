@@ -273,6 +273,10 @@ def fetch_article(url):
                             raise ArticleError("The website redirected without providing a destination. Paste the article text.")
                         url = _normalize_url(urljoin(url, location))
                         continue
+                    if response.status in {401, 403, 451}:
+                        raise ArticleError(f"The publisher restricted access (HTTP {response.status}). Open it in your browser and paste any text you can read.")
+                    if response.status in {404, 410}:
+                        raise ArticleError(f"The article could not be found (HTTP {response.status}). Check the link or paste the article text.")
                     if not 200 <= response.status < 300:
                         raise ArticleError(f"The website returned HTTP {response.status}. Check the URL or paste the article text.")
                     media_type = response.headers.get_content_type()

@@ -1,4 +1,4 @@
-"""Install or verify the exact English NLI model used by On Record."""
+"""Install or verify On Record's pinned local English inference models."""
 
 import argparse
 import hashlib
@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 
 
 MODEL_DIR = Path(__file__).resolve().parents[1] / "data" / "semantic-model"
+SIMILARITY_DIR = MODEL_DIR.with_name("similarity-model")
 REVISION = "b95119ce93d3e065de6214e38cd4a97b0f2f2c6d"
 SOURCE = f"https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768/resolve/{REVISION}"
 FILES = (
@@ -23,6 +24,14 @@ FILES = (
      "8b0e41caff7567c0f53e6983f35591c3dec59507c9173ab125c5823394fb57f3"),
     ("LICENSE.txt", "https://www.apache.org/licenses/LICENSE-2.0.txt", 11_358,
      "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"),
+)
+SIMILARITY_REVISION = "d83dd3760b5bfe921f2fe125446b17bf0b7eda8c"
+SIMILARITY_SOURCE = f"https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/{SIMILARITY_REVISION}"
+SIMILARITY_FILES = (
+    ("model.onnx", f"{SIMILARITY_SOURCE}/onnx/model_quint8_avx2.onnx?download=true", 23_046_789,
+     "b941bf19f1f1283680f449fa6a7336bb5600bdcd5f84d10ddc5cd72218a0fd21"),
+    ("tokenizer.json", f"{SIMILARITY_SOURCE}/tokenizer.json?download=true", 466_247,
+     "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"),
 )
 CHUNK_SIZE = 1024 * 1024
 
@@ -52,9 +61,9 @@ def download(url, output, size, expected):
         raise ValueError("Download failed the pinned size or SHA-256 check.")
 
 
-def install(directory, check_only):
+def install(directory, check_only, files=FILES):
     pending = []
-    for name, url, size, checksum in FILES:
+    for name, url, size, checksum in files:
         target = directory / name
         if matches(target, size, checksum):
             print(f"Verified {name}")
@@ -77,16 +86,19 @@ def install(directory, check_only):
             for temp_path, target in staged:
                 os.replace(temp_path, target)
                 print(f"Installed and verified {target.name}")
-    print("All semantic model files match the pinned release.")
+    print(f"All {directory.name} files match the pinned release.")
     return True
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Check local hashes without downloading anything.")
+    parser.add_argument("--with-similarity", action="store_true", help="Include the optional cosine embedding model.")
     args = parser.parse_args()
     try:
-        return 0 if install(MODEL_DIR, args.check) else 1
+        nli_ok = install(MODEL_DIR, args.check)
+        similarity_ok = not args.with_similarity or install(SIMILARITY_DIR, args.check, SIMILARITY_FILES)
+        return 0 if nli_ok and similarity_ok else 1
     except (OSError, ValueError, HTTPException) as exc:
         print(f"Model installation failed: {exc}", file=sys.stderr)
         return 1

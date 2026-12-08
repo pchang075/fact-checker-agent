@@ -15,6 +15,7 @@ import react_agent
 from archive import get_archive
 from article_fetch import ArticleError
 from checker import check_submission, semantic_available
+from similarity import similarity_available
 
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -32,7 +33,7 @@ class LocalServer(ThreadingHTTPServer):
 
 
 class RequestHandler(BaseHTTPRequestHandler):
-    server_version = "OnRecord/1.3"
+    server_version = "OnRecord/1.4"
 
     def setup(self):
         super().setup()
@@ -69,7 +70,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/status":
             providers = react_agent.available_providers()
-            self._json(HTTPStatus.OK, {"gemini": providers["gemini"], "semantic": semantic_available(),
+            self._json(HTTPStatus.OK, {"version": self.server_version, "gemini": providers["gemini"],
+                                       "gemini_session_verified": gemini.session_verified(), "semantic": semantic_available(),
+                                       "similarity": similarity_available(),
                                        "react": providers["groq"], "react_providers": providers,
                                        "replay_claim": react_agent.DEMO_CLAIM,
                                        "archive_count": len(get_archive().rows)})
@@ -104,14 +107,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             if self.path == "/api/gemini-key":
                 if not isinstance(payload, dict) or set(payload) != {"key"}:
                     raise ValueError("Enter a Gemini API key.")
-                gemini.set_session_key(payload["key"])
-                result = {"configured": gemini.configured()}
+                model = gemini.connect_session(payload["key"])
+                result = {"configured": gemini.configured(), "verified": model is not None, "model": model}
             else:
                 result = check_submission(payload)
         except ArticleError as err:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(err), "code": "article_fetch_failed"})
         except ValueError as err:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(err)})
+        except gemini.ModelUnavailable as err:
+            self._json(HTTPStatus.BAD_GATEWAY, {"error": str(err)})
         except TimeoutError:
             self._json(HTTPStatus.REQUEST_TIMEOUT, {"error": "Reading the request timed out."})
         else:
@@ -150,22 +155,25 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--open", action="store_true", help="open the default browser")
     args = parser.parse_args()
-    url = f"http://127.0.0.1:{args.port}"
-    if args.open and args.port and running_here(args.port):
-        print(f"On Record is already running at {url}", flush=True)
-        return 0 if open_browser(url) else 1
-    try:
-        server = LocalServer(("127.0.0.1", args.port), RequestHandler)
-    except OSError as err:
-        if args.open and running_here(args.port):
-            print(f"On Record is already running at {url}", flush=True)
-            return 0 if open_browser(url) else 1
-        if not args.open or not args.port:
-            parser.exit(1, f"Could not bind to port {args.port}: {err}. Try --port 0.\n")
+    if not 0 <= args.port <= 65535:
+        parser.error("Port must be between 0 and 65535.")
+    # An older release can still occupy the default port. Reuse this release
+    # on a nearby port before opening another session.
+    ports = [args.port]
+    if args.open and args.port:
+        ports = [*range(args.port, min(args.port + 4, 65536)), 0]
+        for port in ports[:-1]:
+            if running_here(port):
+                url = f"http://127.0.0.1:{port}"
+                print(f"On Record is already running at {url}", flush=True)
+                return 0 if open_browser(url) else 1
+    for port in ports:
         try:
-            server = LocalServer(("127.0.0.1", 0), RequestHandler)
-        except OSError as fallback_error:
-            parser.exit(1, f"Could not start the local server: {fallback_error}.\n")
+            server = LocalServer(("127.0.0.1", port), RequestHandler)
+            break
+        except OSError as err:
+            if port == ports[-1]:
+                parser.exit(1, f"Could not start the local server: {err}. Try --port 0.\n")
     url = f"http://127.0.0.1:{server.server_port}"
     print(f"On Record is running at {url}", flush=True)
     if args.open:

@@ -4,18 +4,20 @@ const examples = [
   { label: "Moon landing, 1969", text: "Apollo 11 landed on the Moon in 1969." },
   { label: "Moon landing, 1972", text: "Apollo 11 landed on the Moon in 1972." },
   { label: "Viral NASA post", text: 'US space agency NASA has added a 13th star sign named "Ophiuchus" to the zodiac.' },
+  { label: "Prince and Nike", text: "The musician Prince put money into Nike back in 1971." },
   { label: "An open question", text: "Will Riverside launch a new ferry service next summer?" },
   { label: "NASA article link", url: "https://www.nasa.gov/history/july-20-1969-one-giant-leap-for-mankind/" }
 ];
 const verdictLabels = { supported: "Supported", contradicted: "Contradicted", unverified: "Unverified" };
+const providerNames = { gemini: "Gemini", groq: "Groq" };
 
 const $ = (selector) => document.querySelector(selector);
 const fields = { text: $("#article-text"), url: $("#article-url") };
 const verdicts = Object.keys(verdictLabels);
 const state = {
-  mode: "text", engine: "standard", gemini: false, react: null, busy: false, result: null, error: null,
+  mode: "text", engine: "standard", provider: null, providers: null, gemini: false, busy: false, result: null, error: null,
   replayClaim: "Wind turbines were the primary cause of the February 2021 Texas power outages.",
-  replayDraft: null
+  replayDraft: null, keyBusy: false, keyRevision: 0
 };
 
 function el(tag, className, value) {
@@ -48,7 +50,6 @@ function externalLink(url, title, className) {
   node.href = url.href;
   node.target = "_blank";
   node.rel = "noopener noreferrer";
-  node.append(icon("ext"));
   return node;
 }
 
@@ -69,7 +70,9 @@ function setMode(mode, moveFocus = false) {
 
 function changeEngine() {
   const previous = state.engine;
-  state.engine = $("#engine").value;
+  const option = $("#engine").selectedOptions[0];
+  state.provider = option.dataset.provider || null;
+  state.engine = state.provider ? "react" : option.value;
   const live = $("#live");
   if (state.engine === "replay") {
     state.replayDraft = { mode: state.mode, text: fields.text.value, live: live.checked };
@@ -83,46 +86,59 @@ function changeEngine() {
     setMode(draft.mode);
     state.replayDraft = null;
   }
-  $("#groq-opt-in").checked = false;
+  $("#provider-opt-in").checked = false;
   state.error = null;
   drawError();
   drawOptions();
 }
 
 function drawError() {
-  const node = $("#form-error");
-  node.hidden = !state.error;
-  node.textContent = state.error || "";
+  $("#form-error").hidden = !state.error;
+  $("#error-message").textContent = state.error?.message || "";
+  $("#paste-fallback").hidden = !state.error?.offerPaste;
 }
 
 function drawOptions() {
   const live = $("#live").checked;
   const replay = state.engine === "replay";
   const react = state.engine === "react";
-  const readerConsent = $("#groq-opt-in");
+  const readerConsent = $("#provider-opt-in");
+  const provider = providerNames[state.provider];
+  const configured = state.providers?.[state.provider];
   const hintNode = $("#engine-hint");
   hintNode.hidden = state.engine === "standard";
   if (replay) {
-    hintNode.textContent = "Simulation · no live model call. Run the saved Texas power outage example to inspect its tool actions.";
+    hintNode.textContent = "Simulation with scripted decisions. Run the saved Texas power outage example to inspect its tool actions.";
   } else if (react) {
-    hintNode.textContent = state.react === null ? "Checking Groq availability…"
-      : state.react ? "Checks the first candidate statement. If saved evidence is inconclusive, Groq can select tools and review the results."
-      : "Live ReAct is unavailable. Configure GROQ_API_KEY on the server and restart it, or choose Training replay.";
+    if (!state.providers) {
+      hintNode.textContent = "Checking " + provider + " availability…";
+    } else if (configured) {
+      hintNode.textContent = "Checks the first candidate statement. If saved evidence is inconclusive, " + provider +
+        " chooses which reviews to search and read automatically. Agent actions shows each step.";
+    } else {
+      hintNode.textContent = state.provider === "gemini"
+        ? "Enter a key in Gemini settings to run live ReAct."
+        : "Set GROQ_API_KEY before starting the app to run live ReAct.";
+    }
   }
   let hint = live ? "Sends claim terms to external search services." : "Check against saved evidence only.";
   if (react && !live) hint = "Turn on Search online to run ReAct.";
   if (state.engine === "standard" && live && state.gemini) hint = "Sends claim terms to search services and sends claims and evidence to Gemini.";
   if (replay) hint = "Training replay uses the saved example offline.";
   $("#live-hint").textContent = hint;
-  $("#groq-permission").hidden = !react;
+  $("#provider-permission").hidden = !react;
+  $("#consent-label").textContent = react ? "Allow " + provider + " to process the claim and evidence for this check." : "";
   $("#submit span").textContent = state.busy ? "Checking…" : replay ? "Run replay" : "Check claims";
   for (const node of document.querySelectorAll("#check-form button, #check-form textarea, #check-form input, #engine")) node.disabled = state.busy;
   for (const node of document.querySelectorAll(".example")) node.disabled = state.busy || replay;
   $("#tab-url").disabled = state.busy || replay;
   $("#live").disabled = state.busy || replay;
   fields.text.readOnly = replay;
-  readerConsent.disabled = state.busy || !state.react;
-  $("#submit").disabled = state.busy || (react && (!state.react || !readerConsent.checked || !live));
+  readerConsent.disabled = state.busy || !configured;
+  $("#submit").disabled = state.busy || state.keyBusy || (react && (!configured || !readerConsent.checked || !live));
+  for (const node of document.querySelectorAll("#gemini-form input, #gemini-form button")) {
+    node.disabled = state.busy || state.keyBusy;
+  }
   $("#check-form").setAttribute("aria-busy", String(state.busy));
 }
 
@@ -141,13 +157,20 @@ function drawSource(source) {
   const title = source.title || url?.hostname || source.publisher || "Open source";
   item.append(url ? externalLink(url, title, "source-title") : el("span", "source-title", title));
   const details = [source.publisher || url?.hostname, relationText(source.relation)].filter(Boolean);
-  const meta = el("p", "source-details", details.join(" · "));
+  const meta = el("p", "source-details", details.join(", "));
   const snapshot = httpUrl(source.archive_url);
   if (snapshot && snapshot.href !== url?.href) {
-    if (details.length) meta.append(" · ");
+    if (details.length) meta.append(". ");
     meta.append(externalLink(snapshot, "Archived copy", "source-title"));
   }
   if (meta.childNodes.length) item.append(meta);
+  const match = source.similarity;
+  if (match?.method === "cosine" && Number.isFinite(match.score) && match.score >= -1 && match.score <= 1) {
+    const comparison = el("p", "similarity");
+    comparison.append(el("strong", "", "Cosine similarity " + match.score.toFixed(2)), " (−1 to 1)");
+    item.append(comparison);
+    if (source.archived_claim) item.append(el("p", "archived-statement", "Archived statement: “" + source.archived_claim + "”"));
+  }
   if (source.excerpt) item.append(el("p", "excerpt", source.excerpt));
   return item;
 }
@@ -161,7 +184,7 @@ function drawTrace(steps, demo) {
   for (const step of steps) {
     const item = el("li");
     item.append(el("strong", "", actions[step.action] || step.action));
-    if (step.detail) item.append(document.createTextNode(" · " + step.detail));
+    if (step.detail) item.append(document.createTextNode(". " + step.detail));
     list.append(item);
   }
   trace.append(list);
@@ -173,7 +196,7 @@ function drawClaim(row, index, demo) {
   const verdict = verdicts.includes(row.verdict) ? row.verdict : "unverified";
   const meta = el("div", "claim-meta");
   meta.append(el("span", "claim-index", "Claim " + (index + 1)), el("span", "pill " + verdict, verdictLabels[verdict]));
-  if (row.method) meta.append(el("span", "method", "Method · " + row.method));
+  if (row.method) meta.append(el("span", "method", row.method));
   const body = el("div");
   body.append(el("h3", "", row.text));
   if (row.explanation) body.append(el("p", "explanation", row.explanation));
@@ -202,7 +225,7 @@ function drawReport() {
   }
   const result = state.result;
   const claims = Array.isArray(result.claims) ? result.claims : [];
-  if (result.demo) target.append(el("p", "simulation", "Simulation · no live model call. The verdict and actions below replay the saved training example."));
+  if (result.demo) target.append(el("p", "simulation", "Training simulation. The verdict and actions below replay the saved example."));
   label.textContent = Number.isInteger(result.eligible)
     ? "Reviewed " + (result.scanned ?? claims.length) + " of " + result.eligible + " candidate statements"
     : claims.length + " " + (claims.length === 1 ? "claim reviewed" : "claims reviewed");
@@ -234,7 +257,7 @@ function drawExamples() {
   for (const example of examples) {
     const button = el("button", "example");
     button.type = "button";
-    button.append(el("span", "", example.label), icon("arrow"));
+    button.append(el("span", "", example.label));
     button.addEventListener("click", () => {
       const mode = example.url ? "url" : "text";
       setMode(mode);
@@ -246,23 +269,26 @@ function drawExamples() {
   }
 }
 
-function showError(message, field) {
-  state.error = message;
+function showError(message, field, offerPaste = false) {
+  state.error = {message, offerPaste};
   drawError();
   if (field) field.focus();
 }
 
 async function submit(event) {
   event.preventDefault();
-  if (state.busy) return;
-  if (state.engine === "react" && (!state.react || !$("#live").checked || !$("#groq-opt-in").checked)) {
-    return showError("Live ReAct requires a configured Groq key, Search online, and your permission to send the claims and evidence.");
+  if (state.busy || state.keyBusy) return;
+  if (state.engine === "react" && (!state.providers?.[state.provider] || !$("#live").checked || !$("#provider-opt-in").checked)) {
+    return showError("Live ReAct requires a configured " + providerNames[state.provider] + " key, Search online, and permission to send the claim and evidence.");
   }
   const field = fields[state.mode];
-  const value = field.value.trim();
+  let value = field.value.trim();
   if (!value) return showError(state.mode === "url" ? "Enter the full URL of a public article." : "Paste an article or claim to check.", field);
   if (Array.from(value).length > (state.mode === "text" ? 40000 : 2048)) return showError(state.mode === "text" ? "This input is over 40,000 characters. Check a smaller section." : "The article URL exceeds 2,048 characters.", field);
-  if (state.mode === "url" && !httpUrl(value)) return showError("Enter a full article URL starting with http:// or https://.", field);
+  if (state.mode === "url") {
+    if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]|$)/i.test(value)) value = "https://" + value;
+    if (!httpUrl(value) || value.length > 2048) return showError("Enter a full public article URL, such as https://www.nasa.gov/…", field);
+  }
   state.error = null;
   state.result = null;
   state.busy = true;
@@ -270,7 +296,10 @@ async function submit(event) {
   $("#announcement").textContent = state.engine === "replay" ? "Running training replay…" : "Checking claims and gathering evidence…";
   try {
     const input = { mode: state.mode, value, live: $("#live").checked, engine: state.engine };
-    if (input.engine === "react") input.groq_consent = $("#groq-opt-in").checked;
+    if (input.engine === "react") {
+      input.provider = state.provider;
+      input.provider_consent = $("#provider-opt-in").checked;
+    }
     const response = await fetch("/api/check", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input)
@@ -278,7 +307,8 @@ async function submit(event) {
     const data = await response.json();
     if (!response.ok || !Array.isArray(data.claims)) {
       const detail = typeof data.error === "string" ? data.error : null;
-      showError(detail || "The check could not be completed. Please try again.");
+      const fetchFailed = data.code === "article_fetch_failed" || (!data.code && /article|website|URL|page|redirect/i.test(detail || ""));
+      showError(detail || "The check could not be completed. Please try again.", null, input.mode === "url" && fetchFailed);
       return;
     }
     state.result = { ...data, demo: data.demo === true || state.engine === "replay" };
@@ -286,7 +316,7 @@ async function submit(event) {
     showError("Could not connect to the checker. Confirm that the local server is running, then try again.");
   } finally {
     state.busy = false;
-    $("#groq-opt-in").checked = false;
+    $("#provider-opt-in").checked = false;
     drawOptions(); drawReport();
     $("#announcement").textContent = state.result ? "Evidence report ready." : "";
     if (state.result) $("#report").focus();
@@ -304,17 +334,69 @@ for (const mode of Object.keys(fields)) {
 }
 $("#live").addEventListener("change", drawOptions);
 $("#engine").addEventListener("change", changeEngine);
-$("#groq-opt-in").addEventListener("change", drawOptions);
+$("#provider-opt-in").addEventListener("change", drawOptions);
+$("#paste-fallback").addEventListener("click", () => {
+  setMode("text");
+  fields.text.focus();
+});
 $("#check-form").addEventListener("submit", submit);
+const geminiInput = $("#gemini-key");
+const geminiStatus = $("#gemini-key-status");
+
+function setGeminiStatus(status, message) {
+  geminiStatus.dataset.state = status;
+  geminiStatus.textContent = message;
+}
+
+async function updateGeminiKey(key) {
+  if (state.keyBusy || state.busy) return;
+  state.keyBusy = true;
+  state.keyRevision += 1;
+  setGeminiStatus("pending", key ? "Testing the Gemini connection…" : "Clearing the session key…");
+  drawOptions();
+  geminiInput.value = "";
+  try {
+    const response = await fetch("/api/gemini-key", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key })
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      setGeminiStatus("error", data.error || "Gemini connection failed. Try again.");
+      return;
+    }
+    state.gemini = data.configured;
+    state.providers = { ...state.providers, gemini: data.configured };
+    if (data.verified) {
+      setGeminiStatus("success", "Connected to Gemini. This session is ready to run a check.");
+    } else {
+      setGeminiStatus("", data.configured ? "Session key cleared. The server still has a configured key." : "Session key cleared.");
+    }
+  } catch {
+    setGeminiStatus("error", "The local checker could not update the Gemini settings. Confirm that On Record is running.");
+  } finally {
+    state.keyBusy = false;
+    drawOptions();
+  }
+}
+
+$("#gemini-form").addEventListener("submit", event => {
+  event.preventDefault();
+  if (geminiInput.value.trim()) updateGeminiKey(geminiInput.value);
+});
+$("#gemini-clear").addEventListener("click", () => updateGeminiKey(""));
 drawExamples();
 drawOptions();
 drawReport();
 fetch("/api/status").then((response) => response.ok ? response.json() : null).then((data) => {
-  state.gemini = Boolean(data?.gemini);
-  state.react = Boolean(data?.react);
+  const providers = data?.react_providers || { gemini: false, groq: Boolean(data?.react) };
+  if (!state.keyRevision) {
+    state.gemini = Boolean(data?.gemini);
+    if (data?.gemini_session_verified) setGeminiStatus("success", "Gemini is connected for this session.");
+  }
+  state.providers = { ...providers, gemini: state.gemini };
   if (typeof data?.replay_claim === "string" && data.replay_claim.trim()) {
     state.replayClaim = data.replay_claim;
     if (state.engine === "replay" && !state.busy) fields.text.value = state.replayClaim;
   }
   drawOptions();
-}).catch(() => { state.react = false; drawOptions(); });
+}).catch(() => { state.providers = { gemini: state.gemini }; drawOptions(); });

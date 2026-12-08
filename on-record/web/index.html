@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f6f0">
+  <meta name="theme-color" content="#f5f2e9">
+  <meta name="description" content="Check the claims in a news story, compare each finding, and read the evidence behind it.">
   <title>On Record · Fake News Detector</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
@@ -22,14 +23,23 @@
   <div class="shell">
     <header class="masthead">
       <div class="brand"><span class="brand-icon"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg></span><span>On Record</span></div>
+      <a class="report-jump" href="#report">Evidence report</a>
+      <details class="gemini-settings">
+        <summary>Gemini settings</summary>
+        <form id="gemini-form" autocomplete="off">
+          <label for="gemini-key">Gemini API key</label>
+          <input id="gemini-key" type="password" autocomplete="new-password" spellcheck="false" maxlength="256" required>
+          <p>Kept in local server memory until the app closes.</p>
+          <button type="submit">Test and use key</button>
+          <button id="gemini-clear" type="button">Clear session key</button>
+          <p id="gemini-key-status" role="status"></p>
+        </form>
+      </details>
     </header>
     <main id="desk">
       <section class="intro" aria-labelledby="intro-title">
-        <div>
-          <p class="section-label"><span class="label-rule"></span><span>FAKE NEWS DETECTOR</span></p>
-          <h1 id="intro-title"><span>Is this story </span><em>true?</em></h1>
-        </div>
-        <p class="lede">Check a news report one claim at a time. See what the sources support, contradict, or leave unresolved.</p>
+        <h1 id="intro-title">News fact-checker</h1>
+        <p class="lede">Check each claim against published evidence and inspect the sources.</p>
       </section>
       <div class="workbench">
         <section class="entry panel" aria-labelledby="entry-heading">
@@ -40,7 +50,8 @@
                 <label for="engine">Analysis mode</label>
                 <select id="engine">
                   <option value="standard" selected>Standard</option>
-                  <option value="react">ReAct · Groq</option>
+                  <option value="react-gemini" data-provider="gemini">ReAct (Gemini)</option>
+                  <option value="react-groq" data-provider="groq">ReAct (Groq)</option>
                   <option value="replay">Training replay</option>
                 </select>
               </div>
@@ -52,33 +63,36 @@
             </div>
             <div id="panel-text" role="tabpanel" aria-labelledby="tab-text">
               <label for="article-text" class="sr">Article text or claim</label>
-              <textarea id="article-text" rows="5" placeholder="Paste the article text or a factual statement here…"></textarea>
+              <textarea id="article-text" rows="5" placeholder="Paste a news passage or enter a claim to check."></textarea>
             </div>
             <div id="panel-url" role="tabpanel" aria-labelledby="tab-url" hidden>
               <label for="article-url">Public article URL</label>
               <input id="article-url" type="url" inputmode="url" autocomplete="off" placeholder="https://…" spellcheck="false">
               <p class="field-hint">If a publisher blocks access, paste the article text instead.</p>
             </div>
-            <div id="groq-permission" hidden>
-              <label class="check-label" for="groq-opt-in">
-                <input id="groq-opt-in" type="checkbox" autocomplete="off">
-                <span>Allow Groq to process the claims and evidence for this check.</span>
+            <div id="provider-permission" hidden>
+              <label class="check-label" for="provider-opt-in">
+                <input id="provider-opt-in" type="checkbox" autocomplete="off">
+                <span id="consent-label"></span>
               </label>
             </div>
             <div class="action-row">
               <div>
-                <label class="check-label" for="live"><input id="live" type="checkbox" checked aria-describedby="live-hint"><span>Search online</span></label>
+                <label class="check-label" for="live"><input id="live" type="checkbox" aria-describedby="live-hint"><span>Search online</span></label>
                 <p id="live-hint" class="field-hint"></p>
               </div>
               <button id="submit" class="primary" type="submit"><span>Check claims</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
             </div>
-            <p id="form-error" class="error" role="alert" hidden></p>
+            <div id="form-error" class="error" role="alert" hidden>
+              <p id="error-message"></p>
+              <button id="paste-fallback" type="button" hidden>Paste article text</button>
+            </div>
           </form>
         </section>
         <aside class="examples panel" aria-labelledby="example-heading">
           <h2 id="example-heading">Try an example</h2>
           <div id="examples"></div>
-          <p class="example-hint">Select an example to load its text or article link.</p>
+          <p class="example-hint">Choose an example to fill the input.</p>
         </aside>
       </div>
       <section class="report" aria-labelledby="report-title" tabindex="-1" id="report">
@@ -87,7 +101,7 @@
       </section>
       <p id="announcement" class="sr" role="status" aria-live="polite"></p>
     </main>
-    <footer><span class="foot-brand">On Record</span><span>AI &amp; LLM in Data Science · STAT 695</span></footer>
+    <footer><span class="foot-brand">On Record</span><span>AI &amp; LLM in Data Science, STAT 695</span></footer>
   </div>
 </body>
 </html>

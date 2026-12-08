@@ -7,7 +7,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from gemini_react import GeminiReAct, GeminiReActError
-from react_agent import _TOOLS
+from react_agent import _TOOLS, run_claim
 
 
 def response(content, reason="STOP"):
@@ -83,6 +83,53 @@ class GeminiReactTests(unittest.TestCase):
             self.adapter(self.messages, False, self.deadline)
             self.assertIn("/react-override:generateContent", send.call_args.args[0].full_url)
             self.assertEqual(send.call_args.args[0].get_header("X-goog-api-key"), "also-a-test")
+
+    def test_search_leads_reserve_a_read_or_abstention_in_native_workflow(self):
+        claim = "The riverfront station opened in 2021."
+        passage = "The city opened the riverfront station for passengers in April 2021."
+        first = {"title": "Station parking fees", "url": "https://review.example.org/parking",
+                 "publisher": "Example", "excerpt": "A transport review."}
+        second = dict(first, title="Riverfront opening records", url="https://review.example.org/opening",
+                      excerpt="This is only a search result.")
+
+        def choose(request, timeout):
+            body = json.loads(request.data)
+            allowed = body["toolConfig"]["functionCallingConfig"]["allowedFunctionNames"]
+            self.assertEqual([d["name"] for d in body["tools"][0]["functionDeclarations"]], allowed)
+            part = body["contents"][-1]["parts"][0]
+            if "functionResponse" not in part:
+                return response(model_action("search_reviews", {"query": "riverfront station opening"}))
+            tool_result = part["functionResponse"]
+            observation = tool_result["response"]
+            if tool_result["name"] == "search_reviews":
+                self.assertEqual(allowed, ["read_review", "finish"])
+                self.assertIn("read_review", observation["reading_note"])
+                for lead in observation["results"]:
+                    self.assertFalse(lead["eligible"])
+                    self.assertIn("preview", lead)
+                    self.assertNotIn("text", lead)
+                    if lead["title"] == second["title"]:
+                        return response(model_action("read_review", {"source_id": lead["source_id"]}))
+                return response(model_action("finish", {"verdict": "unverified", "citations": [],
+                                                        "explanation": "No lead addresses the opening date."}))
+            self.assertEqual(allowed, ["finish"])
+            self.assertTrue(observation["eligible"])
+            self.assertEqual(observation["text"], passage)
+            return response(model_action("finish", {"verdict": "supported", "explanation": "The opening was in 2021.",
+                "citations": [{"source_id": observation["source_id"], "quote": passage}]}))
+
+        for leads, expected in (([first, second], "supported"), ([first], "unverified")):
+            with self.subTest(expected=expected), patch("gemini_react.urlopen", side_effect=choose), \
+                    patch("react_agent.search_reviews", return_value=leads) as search, \
+                    patch("react_agent.fetch_article", return_value={"url": second["url"], "text": passage}) as fetch:
+                result = run_claim(claim, [], provider="gemini")
+                self.assertEqual(result["verdict"], expected)
+                search.assert_called_once()
+                if expected == "supported":
+                    fetch.assert_called_once_with(second["url"])
+                    self.assertEqual(result["sources"][0]["excerpt"], passage)
+                else:
+                    fetch.assert_not_called()
 
     def test_tool_observation_must_match_provider_call(self):
         with patch("gemini_react.urlopen", return_value=response(model_action("read_review", {"source_id": 2}))) as send:

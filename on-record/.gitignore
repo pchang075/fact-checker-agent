@@ -8,6 +8,15 @@ run-*.log
 /data/semantic-model/model.onnx
 /data/semantic-model/config.json
 /data/semantic-model/tokenizer.json
+/data/similarity-model/model.onnx
+/data/similarity-model/tokenizer.json
+/.demo-work/
+/.hallmark/
+/web/.hallmark/
+/On Record - Newsprint.zip
+/On Record - Newsprint Preview.png
+/On Record - Demo.mp4
+/On Record - Demo Script.md
 /On Record - STAT695.zip
 /On Record Preview.png
 /.github-project695/

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -14,14 +15,52 @@ class ModelUnavailable(RuntimeError):
 _session_key = ""
 
 
-def set_session_key(value):
+def connect_session(value):
+    """Use a pasted key after a small request succeeds with the ReAct model."""
     if not isinstance(value, str):
         raise ValueError("Enter a Gemini API key.")
     candidate = value.strip()
     if candidate and not re.fullmatch(r"[A-Za-z0-9._-]{20,256}", candidate):
         raise ValueError("The API key format is invalid.")
     global _session_key
+    model = react_model_id() if candidate else None
+    if model:
+        body = {
+            "contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
+            "generationConfig": {"maxOutputTokens": 32},
+        }
+        request = Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            data=json.dumps(body).encode(), headers={"Content-Type": "application/json"},
+        )
+        request.add_unredirected_header("x-goog-api-key", candidate)
+        try:
+            with urlopen(request, timeout=12) as response:
+                payload = json.loads(response.read(16_385))
+            if not payload.get("candidates", [{}])[0].get("content", {}).get("parts"):
+                raise ModelUnavailable("Gemini returned no response to the connection test. Try again.")
+        except HTTPError as err:
+            code = err.code
+            err.close()
+            if code in (400, 401, 403):
+                message = "Check the key and its Gemini API permissions in Google AI Studio."
+            elif code == 404:
+                message = f"The model {model} is unavailable for this key."
+            elif code == 429:
+                message = "Check the Gemini quota for this key or try again later."
+            else:
+                message = "Try again when Gemini is available."
+            raise ModelUnavailable(f"Gemini connection failed (HTTP {code}). {message}") from None
+        except (OSError, HTTPException):
+            raise ModelUnavailable("The Gemini service could not be reached. Check your connection and try again.") from None
+        except (AttributeError, IndexError, TypeError, ValueError, RecursionError):
+            raise ModelUnavailable("Gemini returned an unreadable connection test response.") from None
     _session_key = candidate
+    return model
+
+
+def session_verified():
+    return bool(_session_key)
 
 
 def configured():
@@ -59,6 +98,13 @@ def model_id():
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
     if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
         raise ModelUnavailable("GEMINI_MODEL must contain a Gemini model ID.")
+    return model
+
+
+def react_model_id():
+    model = os.getenv("GEMINI_REACT_MODEL", "").strip() or model_id()
+    if not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", model):
+        raise ModelUnavailable("The configured Gemini ReAct model ID is invalid.")
     return model
 
 
