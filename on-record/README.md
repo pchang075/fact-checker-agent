@@ -6,6 +6,8 @@ See the [teammate guide](TEAM_GUIDE.md) for a first run, the demo sequence, a co
 
 Watch the [English demo video](demo/On%20Record%20-%20Full%20Walkthrough.mp4) or follow the [timestamped script](demo/On%20Record%20-%20Full%20Walkthrough%20Script.md). The video covers Windows setup, text and URL checks, the STAT 695 methods, and a recorded live Gemini result.
 
+The [classroom PowerPoint](On%20Record%20%E2%80%94%20Evidence-based%20news%20verification.pptx) and [20-minute presentation script](On%20Record%20-%20Presentation%20Script.md) explain the architecture, the evidence rules, and how Codex helped build and validate the app.
+
 ## STAT 695 methods in the app
 
 - **Embeddings and cosine similarity (Lecture 04).** BM25 finds candidate archived statements. The optional local embedding model reranks them with cosine similarity. In Standard mode, **Prince and Nike** shows the score beside the archived source. Change 1971 to 1972 to see a close match with an Unverified result.
