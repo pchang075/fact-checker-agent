@@ -23,6 +23,8 @@ from fact_checker_mini.agent import AgentConfig, FactCheckReport, FactCheckingAg
 
 MAX_INPUT_CHARACTERS = 30_000
 MAX_INSTRUCTION_CHARACTERS = 2_000
+# Keep upload support available while hiding the untested UI control.
+SHOW_FILE_UPLOAD = False
 
 TOOL_LABELS = {
     "search_web": "Searching for evidence",
@@ -329,12 +331,12 @@ def main() -> None:
 
     st.title("News Fact Checker")
     st.write(
-        "Submit an article link, a text excerpt, or a text file "
+        "Provide a claim, article link, or text excerpt "
         "to investigate factual claims using web evidence."
     )
     st.caption(
         "Submitted content is processed by Groq. Search queries are "
-        "sent to Tavily, and relevant public websites may be retrieved."
+        "sent to Tavily. Relevant public websites may be retrieved."
     )
 
     model_name = os.environ.get("GROQ_MODEL", "").strip()
@@ -371,30 +373,30 @@ def main() -> None:
 
     with st.form("fact_check_form"):
         content = st.text_area(
-            "Article URL or text excerpt",
+            "Statement(s), URL, or text excerpt",
             placeholder=(
                 "https://example.com/article\n\n"
-                "Or paste the text or factual claim to investigate."
             ),
             height=200,
             max_chars=MAX_INPUT_CHARACTERS,
         )
         instructions = st.text_area(
-            "Instructions or focus areas (optional)",
+            "Instructions (optional)",
             placeholder=(
-                "For example: Focus on the employment statistics "
-                "and whether they are still current."
+                "Example: Focus on current statistics."
             ),
             max_chars=MAX_INSTRUCTION_CHARACTERS,
         )
-        uploaded_file = st.file_uploader(
-            "Upload a text file (optional)",
-            type=["txt"],
-            help=(
-                "UTF-8 text only. Maximum 2 MB and 30,000 "
-                "readable characters. A file can accompany your text."
-            ),
-        )
+        uploaded_file = None
+        if SHOW_FILE_UPLOAD:
+            uploaded_file = st.file_uploader(
+                "Upload a text file (optional)",
+                type=["txt"],
+                help=(
+                    "UTF-8 text only. Maximum 2 MB and 30,000 "
+                    "readable characters. A file can accompany your text."
+                ),
+            )
         submitted = st.form_submit_button("Check facts")
 
     if submitted:
@@ -410,10 +412,8 @@ def main() -> None:
             )
         except (ValueError, tools.ToolError):
             st.error(
-                "Check your input: provide text, a URL, or a nonempty "
-                "UTF-8 .txt file. Files must be at most 2 MB and "
-                "30,000 readable characters; combined typed input "
-                "must fit within 30,000 characters."
+                "Check your input: provide text or a URL. "
+                "Combined typed input must fit within 30,000 characters."
             )
         else:
             st.session_state.pop("fact_check_report", None)
