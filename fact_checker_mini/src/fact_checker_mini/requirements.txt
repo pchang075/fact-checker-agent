@@ -88,6 +88,7 @@ PyJWT==2.10.1
 PyNaCl==1.6.2
 pyparsing==3.3.1
 python-dateutil==2.9.0.post0
+python-dotenv==1.2.4
 python-json-logger==4.0.0
 pytz==2025.2
 PyYAML==6.0.3
