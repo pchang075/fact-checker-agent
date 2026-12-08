@@ -4,6 +4,8 @@ On Record checks factual statements in pasted news text or a public article URL.
 
 See the [teammate guide](TEAM_GUIDE.md) for a first run, the demo sequence, a complete file map, and a mapping to STAT 695 lecture topics.
 
+Watch the [English demo video](demo/On%20Record%20-%20Full%20Walkthrough.mp4) or follow the [timestamped script](demo/On%20Record%20-%20Full%20Walkthrough%20Script.md). The video covers Windows setup, text and URL checks, the STAT 695 methods, and a recorded live Gemini result.
+
 ## STAT 695 methods in the app
 
 - **Embeddings and cosine similarity (Lecture 04).** BM25 finds candidate archived statements. The optional local embedding model reranks them with cosine similarity. In Standard mode, **Prince and Nike** shows the score beside the archived source. Change 1971 to 1972 to see a close match with an Unverified result.
