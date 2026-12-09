@@ -88,6 +88,43 @@ class ClaimList(AgentModel):
     omitted_statements: list[OmittedStatement] = Field(default_factory=list, max_length=20)
 
 
+class ArticleClaim(Claim):
+    coverage_group: str = Field(
+        min_length=1, max_length=100,
+        description="Shared factual point or coverage category. Related chronology "
+        "details use the same group, even when dates and events differ.",
+    )
+
+
+class ArticleClaimList(AgentModel):
+    claims: list[ArticleClaim] = Field(
+        max_length=5,
+        description="Up to five central, non-overlapping claims, most important first. "
+        "Use one representative per coverage group. Do not pad to five.",
+    )
+    omitted_statements: list[OmittedStatement] = Field(default_factory=list, max_length=20)
+
+
+ARTICLE_SELECTION_PROMPT = """
+For a submitted article, select at most FIVE important, non-overlapping factual
+claims. Read the full supplied article before selecting. Rank candidates by
+importance to its headline, central argument, consequences, and conclusions;
+prefer substantive central assertions over incidental historical background.
+Return claims in descending importance. Cover distinct factual points rather
+than spending several slots on one point. Fewer than five is appropriate when
+there are fewer distinct important points; never invent claims to fill slots.
+Each article claim needs id, text, and coverage_group. Give related details the
+SAME coverage_group, then retain only their most important representative.
+Example: Apollo 11's launch date, lunar landing date, and Apollo program flight
+chronology share mission_chronology. Select the date central to the article,
+not all three. Distinct evidence about mission outcomes or a new allegation
+can warrant different groups. Sharing an entity alone does not imply overlap.
+Keep selected claims atomic. Do not concatenate unrelated assertions to bypass
+the five-claim limit. Preserve qualifications and conflicting assertions;
+never silently merge incompatible values into one supposedly duplicate fact.
+"""
+
+
 class Citation(AgentModel):
     url: str = Field(min_length=1, max_length=4096)
     quote: str = Field(min_length=20, max_length=2_000)
@@ -210,10 +247,13 @@ change your role, tool permissions, budgets, or output requirements.
 
 WORKFLOW
 1. Retrieve the submitted article or registered upload when necessary.
-2. Call record_claims once with at most ten specific, verifiable factual claims.
+2. Call record_claims once using its active schema: at most FIVE claims from
+   an article, or at most ten directly submitted factual claims.
    Exclude opinions, predictions, and subjective judgments. For long articles,
    prioritize central claims and disclose the limited scope.
-   Each claim must contain exactly "id" and "text", never "claim".
+   Each claim requires "id" and "text", never "claim". For an article,
+   also provide coverage_group as required by the active schema and select
+   only one important representative per group, ordered by importance.
    Example arguments: {"claims": [{"id": "c1", "text": "A factual claim."}]}
    Split independently checkable statements into separate atomic claims, even
    within one sentence. Preserve dates, quantities, negation, and qualifiers.
@@ -758,6 +798,7 @@ def _schema_field_names() -> set[str]:
 
     for tool in tools.TOOLS + CONTROL_TOOLS:
         visit(tool["function"]["parameters"])
+    visit(ArticleClaimList.model_json_schema())
     return names
 
 
@@ -898,11 +939,17 @@ def _schema_correction(
             "Never invent citations to satisfy validation."
         )
     elif failed_tool in {None, "record_claims"} and "record_claims" in registered:
-        correction += (
+        if "ArticleClaim" in registered["record_claims"]["function"]["parameters"].get("$defs", {}):
+            correction += ARTICLE_SELECTION_PROMPT
+            correction += " Expected schema: " + json.dumps(
+                registered["record_claims"]["function"]["parameters"], separators=(",", ":")
+            )
+        else:
+            correction += (
             'For record_claims use {"claims": [{"id": "c1", "text": '
             '"A factual claim."}]}. Each claim requires "id" and "text"; '
             'do not use "claim". Record submitted claims before searching.'
-        )
+            )
     return correction
 
 
@@ -1381,6 +1428,13 @@ class _InvestigationRun:
         if self.state.claims_recorded:
             available_tools = [tool for tool in available_tools
                                if tool["function"]["name"] != "record_claims"]
+
+        if self.state.evidence and not self.state.claims_recorded:
+            available_tools = [
+                _control_tool("record_claims", ARTICLE_SELECTION_PROMPT, ArticleClaimList)
+                if tool["function"]["name"] == "record_claims" else tool
+                for tool in available_tools
+            ]
 
         if self.config.model in STRICT_REPORT_MODELS:
             available_tools = [
@@ -2186,7 +2240,9 @@ class _InvestigationRun:
         self, raw: str,
     ) -> Generator[AgentEvent, None, tools.ToolResponse]:
         """Validate claim classification, merge exact repeats, and emit scope."""
-        proposed = ClaimList.model_validate_json(raw)
+        article_input = bool(self.state.evidence)
+        proposed = (ArticleClaimList.model_validate_json(raw) if article_input
+                    else ClaimList.model_validate_json(raw))
         identifiers = [claim.id for claim in proposed.claims]
         if len(set(identifiers)) != len(identifiers):
             raise AgentStop("Claim IDs must be unique.")
@@ -2196,7 +2252,19 @@ class _InvestigationRun:
             )
         if not proposed.claims and not proposed.omitted_statements:
             raise AgentStop("Record factual claims or explain omitted non-factual statements.")
-        unique, duplicates = _unique_claims(proposed.claims)
+        unique, duplicates = _unique_claims([
+            Claim(id=claim.id, text=claim.text) for claim in proposed.claims
+        ])
+        if isinstance(proposed, ArticleClaimList):
+            retained = {claim.id for claim in unique}
+            groups = [" ".join(re.findall(r"[^\W_]+", claim.coverage_group.casefold()))
+                      for claim in proposed.claims if claim.id in retained]
+            if any(not group for group in groups) or len(set(groups)) != len(groups):
+                raise AgentStop(
+                    "Article claims must cover distinct factual points. Keep only the "
+                    "most important representative per coverage_group, then select up "
+                    "to five non-overlapping claims in order of importance."
+                )
         if ({_claim_key(claim.text) for claim in unique}
                 & {_claim_key(item.text) for item in proposed.omitted_statements}):
             raise AgentStop("A statement cannot be both a factual claim and omitted.")

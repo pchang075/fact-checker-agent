@@ -2157,7 +2157,9 @@ def test_article_requires_external_evidence_and_simple_statement_still_works(mon
         title="Official library budget", url=ARTICLE_URL, snippet=QUOTE,
     )])
     monkeypatch.setattr(tools, "search_web", search)
-    responses = [completion(tool_call("record_claims", CLAIMS))]
+    selected = {"claims": [{**claim, "coverage_group": "library_funding"}
+                           for claim in CLAIMS["claims"]]} if article_input else CLAIMS
+    responses = [completion(tool_call("record_claims", selected))]
     if article_input:
         responses.insert(0, completion(tool_call("retrieve_article", {"url": submitted_url})))
         # The model tries to finish immediately; the application must research first.
@@ -2202,3 +2204,62 @@ def test_json_failure_diagnostics_distinguish_syntax_from_schema_without_content
     if json_valid:
         assert "/results" in details["generated_schema_paths"]
         assert details["generated_validation_types"] == ["missing"]
+
+
+def test_article_schema_limits_selection_to_five_but_direct_claim_limit_stays_ten(article):
+    config = agent.AgentConfig(model="openai/gpt-oss-120b")
+    run = agent._InvestigationRun(config, Mock(), agent._GroqRateLimits(config), None, None)
+    direct = next(tool for tool in run._available_tools("A factual statement.")
+                  if tool["function"]["name"] == "record_claims")
+    assert direct["function"]["parameters"]["properties"]["claims"]["maxItems"] == 10
+    run.state.evidence[ARTICLE_URL] = article
+    offered = run._available_tools(ARTICLE_URL)
+    selection = next(tool for tool in offered if tool["function"]["name"] == "record_claims")
+    schema = selection["function"]["parameters"]
+    assert schema["properties"]["claims"]["maxItems"] == 5
+    assert "coverage_group" in schema["$defs"]["ArticleClaim"]["required"]
+    assert "mission_chronology" in selection["function"]["description"]
+    assert "coverage_group" in agent._schema_correction(offered, "record_claims")
+
+
+def test_six_article_claims_are_rejected_before_state_is_changed(article):
+    config = agent.AgentConfig(model="openai/gpt-oss-120b")
+    run = agent._InvestigationRun(config, Mock(), agent._GroqRateLimits(config), None, None)
+    run.state.evidence[ARTICLE_URL] = article
+    payload = {"claims": [{"id": f"c{i}", "text": f"Factual assertion {i}.",
+                           "coverage_group": f"point_{i}"} for i in range(6)]}
+
+    with pytest.raises(ValidationError):
+        list(run._record_claims(json.dumps(payload)))
+    assert not run.state.claims_recorded
+    assert run.state.claims == []
+
+
+def test_related_apollo_chronology_is_rejected_then_distinct_selection_is_accepted(article):
+    config = agent.AgentConfig(model="openai/gpt-oss-120b")
+    run = agent._InvestigationRun(config, Mock(), agent._GroqRateLimits(config), None, None)
+    run.state.evidence[ARTICLE_URL] = article
+    chronology = [
+        "Apollo 11 launched on July 16, 1969.",
+        "Apollo 11 landed on the Moon on July 20, 1969.",
+        "The Apollo program consisted of 11 flights, with the first flight in 1968.",
+    ]
+    payload = {"claims": [{"id": f"c{i}", "text": text, "coverage_group": group}
+                          for i, (text, group) in enumerate(zip(chronology, [
+                              "mission_chronology", "Mission Chronology", "mission-chronology",
+                          ]))]}
+    with pytest.raises(agent.AgentStop, match="distinct factual points"):
+        list(run._record_claims(json.dumps(payload)))
+    assert not run.state.claims_recorded
+
+    # The model revises its selection, retaining the central date and
+    # choosing distinct factual points; the application preserves that order.
+    revised = {"claims": [
+        {"id": "c1", "text": chronology[1], "coverage_group": "mission_chronology"},
+        {"id": "c2", "text": "Apollo 11 returned lunar samples.", "coverage_group": "scientific_outcome"},
+        {"id": "c3", "text": "Apollo 11 carried three astronauts.", "coverage_group": "crew"},
+    ]}
+    events = list(run._record_claims(json.dumps(revised)))
+    assert [claim.text for claim in run.state.claims] == [item["text"] for item in revised["claims"]]
+    assert all(set(claim.model_dump()) == {"id", "text"} for claim in run.state.claims)
+    assert len([event for event in events if event.kind == "claims"]) == 1
