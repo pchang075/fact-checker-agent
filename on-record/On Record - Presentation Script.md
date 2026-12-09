@@ -4,8 +4,6 @@
 
 STAT 695, Rutgers University
 
-The talk runs 20 minutes, including the demo. The five-minute Q&A follows. Timings are cumulative and include time to point to the slides. Open the [demo video](https://github.com/pchang075/fact-checker-agent/blob/main/on-record/demo/On%20Record%20-%20Full%20Walkthrough.mp4) and the local app before class. Keep the app ready with the Moon landing, 1969 example loaded in Standard mode and Search online cleared.
-
 ## Slide 1. On Record (0:00–1:00)
 
 Think of a news story you received in a group chat. The event might be real, but one sentence could give the wrong date or attribute a quote to the wrong person. If we give the whole story a single label, it is hard to tell which part to revise and why. We built On Record to check specific statements and show readers the evidence behind each result. It takes English text or a public article link. I will explain how we turn that input into a report, where the model makes decisions, and how we tested the code Codex helped us build.
@@ -46,15 +44,11 @@ Lectures Eighteen and Nineteen introduced structured outputs and tool calls. Our
 
 You will see this in the Texas example. The search returns a FactCheck.org review. The next action reads that review, and the final action points to a passage about the primary cause of the outage. We can follow those actions in the report. The training replay uses saved decisions for the same sequence. The video also includes a separate result from a real Gemini call.
 
-## Slide 7. Demo of the working agent (10:00–16:00)
+## Slide 7. Recorded walkthrough (10:00–16:00)
 
-The recording starts with the Windows launch steps. Then watch how the report changes between the two Apollo dates, what happens when a link fails, and how a single year changes the archive match. At the end, look for the three Gemini actions and the quotation that passed validation.
+Let's watch On Record handle a pasted claim and a public article link. In the Prince and Nike example, notice what happens when we change just the year. The same archive record still looks relevant, but the verdict changes. At the end, Gemini finds a published review and submits a quotation the app can verify.
 
-*Play the 5-minute-10-second MP4. Keep audio on. The narration and captions carry the walkthrough.*
-
-*After the video, switch to the prepared browser tab. Click Check claims for Moon landing, 1969 and point to the verdict and its NASA source.*
-
-Here is the same report running locally. Standard shows the original statement, the verdict, and the source in one place.
+The recording shows what retrieval and validation each contribute. Search finds a relevant source. The verified quotation shows what that source actually says about the claim. Next, I'll explain how we used Codex to build and test that process.
 
 ## Slide 8. How we used Codex to build the agent (16:00–18:00)
 
