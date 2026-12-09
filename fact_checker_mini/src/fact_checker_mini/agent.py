@@ -63,7 +63,7 @@ class AgentConfig(AgentModel):
     )
     max_api_calls: int = Field(default=14, ge=1, le=60)
     max_total_tokens: int = Field(default=60_000, ge=1)
-    max_completion_tokens: int = Field(default=3_000, ge=256, le=16_000)
+    max_completion_tokens: int = Field(default=6_000, ge=256, le=16_000)
     max_context_characters: int = Field(default=120_000, ge=10_000)
     max_response_characters: int = Field(default=60_000, ge=1_000)
     request_timeout_seconds: float = Field(default=45.0, gt=0)
@@ -146,6 +146,8 @@ Explain how the cited evidence relates to each claim. Disclose truncated
 sources, missing context, uncertainty, and conflicting evidence in limitations.
 If there are no factual claims, return an empty results list and explain why.
 Schema compliance does not establish factual correctness. Do not call tools.
+Keep summaries and explanations concise. Prefer one direct quotation per
+claim when sufficient; avoid repeating the same explanation in every field.
 If source excerpts are partial, describe what is absent from the supplied
 excerpts; never conclude that the entire original source lacks the fact.
 When evidence establishes a different date, quantity, or identity for the same
@@ -183,6 +185,7 @@ class InvestigationState(BaseModel):
     messages: list[dict[str, Any]] = Field(default_factory=list)
     claims: list[Claim] = Field(default_factory=list)
     evidence: dict[str, tools.TextContent] = Field(default_factory=dict)
+    submitted_source_urls: set[str] = Field(default_factory=set)
     observations: list[dict[str, Any]] = Field(default_factory=list)
     api_calls: int = 0
     tool_calls: int = 0
@@ -716,6 +719,8 @@ def _validate_report(
                 )
 
         for citation in result.citations:
+            if _url_key(citation.url) in state.submitted_source_urls:
+                raise AgentStop("The submitted article cannot independently verify its own claims.")
             article = state.evidence.get(_url_key(citation.url))
             if article is None:
                 raise AgentStop(
@@ -765,7 +770,49 @@ def _safe_schema_path(parts: list[Any]) -> str:
     )
 
 
-def _provider_validation_details(exc: APIError) -> dict[str, Any]:
+def _provider_error_details(exc: APIError) -> dict[str, Any]:
+    """Describe provider failures using only fixed, content-free labels."""
+    body = exc.body if isinstance(exc.body, dict) else {}
+    nested = body.get("error")
+    error = nested if isinstance(nested, dict) else body
+    known = {
+        "tool_use_failed", "tool_call_validation_failed", "json_validate_failed",
+        "internal_server_error", "server_error", "stream_error", "streaming_error",
+        "service_unavailable", "rate_limit_exceeded", "invalid_api_key",
+        "invalid_request_error", "authentication_error", "context_length_exceeded",
+    }
+
+    def label(field: str) -> str | None:
+        value = error.get(field) or getattr(exc, field, None)
+        if value is None:
+            return None
+        return value if isinstance(value, str) and value in known else "unrecognized"
+
+    message = exc.message[:16_000].casefold()
+    body_message = error.get("message")
+    if isinstance(body_message, str):
+        message += " " + body_message[:16_000].casefold()
+    signals = {
+        "tool_generation": ("failed to call a function", "tool call validation failed"),
+        "json_generation": ("failed to generate json", "failed to validate json"),
+        "temporary_provider_failure": (
+            "internal server error", "service unavailable", "temporarily unavailable",
+            "stream interrupted", "streaming error",
+        ),
+        "output_limit": ("max_completion_tokens", "max_tokens", "output token limit"),
+        "context_limit": ("maximum context length", "context length exceeded"),
+        "rate_limit": ("rate limit", "rate_limit"),
+    }
+    return {
+        "provider_error_code": label("code"),
+        "provider_error_type": label("type"),
+        "provider_message_signals": [name for name, phrases in signals.items()
+                                     if any(phrase in message for phrase in phrases)],
+        "provider_message_characters": len(exc.message),
+    }
+
+
+def _provider_validation_details(exc: APIError, *, report: bool = False) -> dict[str, Any]:
     """Extract schema diagnostics without reflecting provider prose or values."""
     message = exc.message[:16_000]
     known = set(tools.TOOL_ARGUMENT_MODELS) | {"record_claims", "finish_report"}
@@ -792,8 +839,10 @@ def _provider_validation_details(exc: APIError) -> dict[str, Any]:
         "unregistered_tool": "not in request.tools",
     }
     body = exc.body if isinstance(exc.body, dict) else {}
+    if isinstance(body.get("error"), dict):
+        body = body["error"]
     generated = body.get("failed_generation")
-    return {
+    details = {
         "failed_tool": name if name in known else None,
         "schema_paths": sorted({
             _safe_schema_path(path.lstrip("/").split("/")) for path in paths[:20]
@@ -805,6 +854,22 @@ def _provider_validation_details(exc: APIError) -> dict[str, Any]:
         "failed_generation_present": generated is not None,
         "failed_generation_characters": len(generated) if isinstance(generated, str) else 0,
     }
+    if report and isinstance(generated, str) and len(generated) <= 60_000:
+        try:
+            parsed = json.loads(generated)
+        except ValueError:
+            details["generated_json_valid"] = False
+        else:
+            details["generated_json_valid"] = True
+            try:
+                ReportDraft.model_validate(parsed)
+            except ValidationError as error:
+                errors = error.errors(include_input=False, include_context=False)[:20]
+                details["generated_schema_paths"] = [
+                    _safe_schema_path(list(item["loc"])) for item in errors
+                ]
+                details["generated_validation_types"] = sorted({item["type"] for item in errors})
+    return details
 
 
 def _schema_correction(
@@ -1368,7 +1433,7 @@ class _InvestigationRun:
         output_target = min(
             self.config.max_completion_tokens,
             max(2_000, 600 * len(self.state.claims))
-            if self.state.evidence else 1_024,
+            if self.state.evidence or response_format is not None else 1_024,
         )
         if self.config.model in STRICT_REPORT_MODELS and response_format is None:
             # Tool turns now select actions, never serialize a nested report.
@@ -1400,7 +1465,8 @@ class _InvestigationRun:
         # reserve a larger optional output allowance.
         available = self.rate_limits.tokens_remaining
         if (
-            available is not None
+            response_format is None
+            and available is not None
             and monotonic() < self.rate_limits.tokens_reset
             and available - input_allowance >= min(output_limit, 1_024)
         ):
@@ -1625,19 +1691,36 @@ class _InvestigationRun:
         # Streaming tool-validation failures can be plain
         # APIError instances without an HTTP status. Never
         # copy provider text or failed generations into prompts.
+        provider_details = _provider_error_details(exc)
+        code = provider_details["provider_error_code"]
+        signals = provider_details["provider_message_signals"]
         schema_failure = (
             status in {None, 400, 422}
-            and "tool call validation failed" in exc.message.casefold()
+            and ("tool_generation" in signals
+                 or code in {"tool_use_failed", "tool_call_validation_failed"})
         )
+        generation_failure = (status in {None, 400, 422}
+                              and (code == "json_validate_failed" or "json_generation" in signals))
+        temporary_failure = (status is None and (
+            code in {"internal_server_error", "server_error", "stream_error",
+                     "streaming_error", "service_unavailable"}
+            or "temporary_provider_failure" in signals
+        ))
         if schema_failure:
             error_message = "Groq rejected generated tool arguments."
             category = "tool_validation"
+        elif generation_failure:
+            error_message = "Groq could not generate a valid structured response."
+            category = "response_generation"
         elif isinstance(exc, APITimeoutError):
             error_message = "The Groq request timed out."
             category = "timeout"
         elif isinstance(exc, APIConnectionError):
             error_message = "The connection to Groq failed."
             category = "connection"
+        elif temporary_failure:
+            error_message = "Groq reported a temporary API or streaming failure."
+            category = "server"
         elif status is None:
             error_message = "Groq reported an API or streaming error."
             category = "api_error"
@@ -1652,6 +1735,8 @@ class _InvestigationRun:
 
         transient = (
             schema_failure
+            or generation_failure
+            or temporary_failure
             or isinstance(exc, APIConnectionError)
             or status == 429
             or (status is not None and status >= 500)
@@ -1662,10 +1747,11 @@ class _InvestigationRun:
             and attempt < self.config.max_api_retries
         )
 
-        details = _provider_validation_details(exc) if schema_failure else {}
+        details = (_provider_validation_details(exc, report=generation_failure)
+                   if schema_failure or generation_failure else {})
         yield self.diagnostic(
             "api_error_classified", attempt=attempt + 1,
-            category=category, retrying=retrying, **details,
+            category=category, retrying=retrying, **provider_details, **details,
         )
 
         yield self.event(
@@ -1686,6 +1772,13 @@ class _InvestigationRun:
             request_messages = request_messages + [{
                 "role": "system",
                 "content": _schema_correction(available_tools, self.retry_tool),
+            }]
+        elif generation_failure:
+            request_messages = request_messages + [{
+                "role": "system",
+                "content": "Return complete JSON matching every required schema field. "
+                "Keep explanations concise and quotations exact. Use an empty citations "
+                "list and insufficient_evidence when no adequate retrieved evidence exists.",
             }]
         if status == 429:
             # Provider Retry-After / exhausted-window resets
@@ -1847,7 +1940,8 @@ class _InvestigationRun:
             "publication_date": (
                 article.publication_date[:100] if article.publication_date else None
             ),
-        } for article in self.state.evidence.values()]
+        } for article in self.state.evidence.values()
+            if _url_key(article.source) not in self.state.submitted_source_urls]
         return [
             {"role": "system", "content": REPORT_SYSTEM_PROMPT},
             {"role": "user", "content": json.dumps({
@@ -2079,6 +2173,8 @@ class _InvestigationRun:
 
     def _associate_source(self, article: tools.TextContent) -> None:
         """Track candidate source coverage without equating overlap with proof."""
+        if _url_key(article.source) in self.state.submitted_source_urls:
+            return
         source = tools.SearchResult(
             title=article.title or "", url=article.source, snippet=article.text,
         )
@@ -2108,6 +2204,9 @@ class _InvestigationRun:
         self.state.claims_recorded = True
         self.state.duplicate_claim_count = duplicates
         self.state.omitted_statements = proposed.omitted_statements
+        # Before claim registration, retrieval provides submitted material;
+        # web evidence searches are not yet permitted.
+        self.state.submitted_source_urls.update(self.state.evidence)
         for article in self.state.evidence.values():
             self._associate_source(article)
         yield self.diagnostic(
@@ -2161,11 +2260,17 @@ class _InvestigationRun:
                 elif name == "finish_report":
                     if self.config.model in STRICT_REPORT_MODELS:
                         FinishReportArguments.model_validate_json(raw)
-                        candidate = yield from self._final_report()
+                        action = (self._followup_action(None)
+                                  if self.state.submitted_source_urls else None)
+                        if action is not None:
+                            observation = yield from self._execute_followup(action)
+                        else:
+                            candidate = yield from self._final_report()
+                            observation = yield from self._consider_report(candidate)
                     else:
                         draft = ReportDraft.model_validate_json(raw)
                         candidate = _validate_report(draft, self.state)
-                    observation = yield from self._consider_report(candidate)
+                        observation = yield from self._consider_report(candidate)
 
                 elif (name == "search_web" and self.state.evidence
                       and self.config.model in STRICT_REPORT_MODELS):

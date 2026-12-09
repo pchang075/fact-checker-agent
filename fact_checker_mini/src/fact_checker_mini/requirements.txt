@@ -1,4 +1,4 @@
--e git+https://github.com/pchang075/project695@a3f58f1d2e15bc436bc7dac89e4f294d352b1dc5#egg=ai_fact_checker&subdirectory=fact_checker_mini
+-e git+https://github.com/pchang075/project695@3e02db3b44345c5073eb8c301623575a7fcd2358#egg=ai_fact_checker&subdirectory=fact_checker_mini
 altair==6.4.0
 annotated-types==0.8.0
 anyio==4.16.0
@@ -15,6 +15,7 @@ htmldate==1.11.0
 httpcore==1.0.9
 httpx==0.29.0
 idna==3.21
+iniconfig==2.3.1
 itsdangerous==2.2.0
 Jinja2==3.1.6
 jsonschema==4.26.0
@@ -26,11 +27,14 @@ numpy==2.4.6
 packaging==26.4
 pandas==3.1.2
 pillow==13.0.0
+pluggy==1.7.0
 protobuf==7.36.2
 pyarrow==26.0.1
 pydantic==2.14.4
 pydantic_core==2.50.5
 pydeck==0.9.3
+Pygments==2.21.0
+pytest==9.2.0
 python-dateutil==4.0.0
 python-dotenv==1.2.4
 python-multipart==0.0.34

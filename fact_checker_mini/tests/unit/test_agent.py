@@ -739,6 +739,65 @@ def test_error_categories(kind, category, calls):
     assert "private-detail" not in repr(events)
 
 
+@pytest.mark.parametrize("code,category,retry", [
+    ("tool_use_failed", "tool_validation", True),
+    ("json_validate_failed", "response_generation", True),
+    ("stream_error", "server", True),
+    ("internal_server_error", "server", True),
+    ("invalid_request_error", "api_error", False),
+    ("private-provider-value", "api_error", False),
+])
+@pytest.mark.parametrize("nested", [False, True])
+def test_provider_error_metadata_is_safe_and_retries_are_bounded(code, category, retry, nested):
+    payload = {"code": code, "type": "private-type", "message": "private-message",
+               "failed_generation": "private-generated-content"}
+    error = APIError(
+        "private-message", request=httpx.Request("POST", "https://api.groq.com/test"),
+        body={"error": payload} if nested else payload,
+    )
+
+    client, events, report = run_agent([error, error])
+
+    details = diagnostics(events, "api_error_classified")[0]
+    assert details["category"] == category
+    assert details["retrying"] is retry
+    assert details["provider_error_code"] == (
+        "unrecognized" if code == "private-provider-value" else code
+    )
+    assert client.chat.completions.create.call_count == (2 if retry else 1)
+    assert report.status == "incomplete"
+    assert "private-" not in repr(events)
+
+
+def test_stream_failure_closes_partial_stream_before_successful_retry():
+    class FailedStream:
+        closed = False
+
+        def __iter__(self):
+            yield chunk('{"claims":', name="record_claims", call_id="partial")
+            raise APIError(
+                "Stream interrupted", request=httpx.Request("POST", "https://api.groq.com/test"),
+                body={"code": "stream_error"},
+            )
+
+        def close(self):
+            self.closed = True
+
+    failed = FailedStream()
+    client, events, report = run_agent([
+        failed,
+        FakeStream([chunk(json.dumps(CLAIMS), name="record_claims", call_id="complete"),
+                    chunk(finish_reason="tool_calls")]),
+        FakeStream([chunk(json.dumps(draft()), name="finish_report", call_id="report"),
+                    chunk(finish_reason="tool_calls")]),
+    ], config={"stream": True})
+
+    assert failed.closed
+    assert report.status == "completed"
+    assert client.chat.completions.create.call_count == 3
+    assert len([event for event in events if event.kind == "claims"]) == 1
+
+
 def test_stream_schema_error_closes_stream():
     class FailedStream:
         closed = False
@@ -2062,3 +2121,84 @@ def test_excessive_provider_cooldown_records_cause_before_stopping(fake_clock):
     assert details["remaining_seconds"] == 240
     assert details["exceeds_remaining_time"] is True
     assert fake_clock == [0.0]
+
+
+@pytest.mark.parametrize("claim_count,target", [(1, 2000), (10, 6000)])
+def test_report_budget_does_not_shrink_to_current_provider_allowance(claim_count, target):
+    config = agent.AgentConfig(model="openai/gpt-oss-120b", groq_tpm=8000)
+    limits = agent._GroqRateLimits(config)
+    limits.observe_headers({"x-ratelimit-remaining-tokens": "1900",
+                            "x-ratelimit-reset-tokens": "30s"})
+    run = agent._InvestigationRun(config, Mock(), limits, None, None)
+    run.state.claims = [agent.Claim(id=f"c{i}", text="A factual claim.")
+                        for i in range(claim_count)]
+    run.state.evidence[ARTICLE_URL] = tools.TextContent(
+        source=ARTICLE_URL, text=QUOTE, original_characters=len(QUOTE),
+    )
+    generator = run._prepare_request([{"role": "user", "content": "Assess claims."}],
+                                     [], 0, run._report_format())
+    while True:
+        try:
+            next(generator)
+        except StopIteration as done:
+            output_limit = done.value[3]
+            break
+
+    assert output_limit == target
+
+
+@pytest.mark.parametrize("article_input", [False, True])
+def test_article_requires_external_evidence_and_simple_statement_still_works(monkeypatch, article_input):
+    submitted_url = "https://example.com/submitted"
+    monkeypatch.setattr(tools, "retrieve_article", Mock(side_effect=lambda url: tools.TextContent(
+        source=url, title="Library budget", text=QUOTE, original_characters=len(QUOTE),
+    )))
+    search = Mock(return_value=[tools.SearchResult(
+        title="Official library budget", url=ARTICLE_URL, snippet=QUOTE,
+    )])
+    monkeypatch.setattr(tools, "search_web", search)
+    responses = [completion(tool_call("record_claims", CLAIMS))]
+    if article_input:
+        responses.insert(0, completion(tool_call("retrieve_article", {"url": submitted_url})))
+        # The model tries to finish immediately; the application must research first.
+        responses.append(completion(tool_call("finish_report", {})))
+    else:
+        responses.extend([
+            completion(tool_call("search_web", {"query": "official library budget"})),
+            completion(tool_call("retrieve_article", {"url": ARTICLE_URL})),
+        ])
+    responses.extend([completion(tool_call("finish_report", {})),
+                      report_completion(draft("supported", [citation()]))])
+
+    client, events, report = run_agent(responses, user_input=submitted_url if article_input else QUOTE,
+        config={"model": "openai/gpt-oss-120b", "max_inconclusive_followups": 2})
+
+    assert report.status == "completed"
+    assert report.results[0].verdict == "supported"
+    search.assert_called_once()
+    final_context = json.loads(client.chat.completions.create.call_args.kwargs["messages"][1]["content"])
+    assert [source["url"] for source in final_context["retrieved_sources"]] == [ARTICLE_URL]
+    if article_input:
+        assert diagnostics(events, "investigation_finished")[0]["claim_source_counts"] == {"c1": 1}
+
+
+def test_submitted_article_cannot_validate_its_own_claim(article):
+    state = agent.InvestigationState(
+        claims=[agent.Claim.model_validate(CLAIMS["claims"][0])],
+        evidence={ARTICLE_URL: article}, submitted_source_urls={ARTICLE_URL},
+    )
+    with pytest.raises(agent.AgentStop, match="cannot independently verify"):
+        agent._validate_report(agent.ReportDraft.model_validate(draft("supported", [citation()])), state)
+
+
+@pytest.mark.parametrize("generated,json_valid", [("{", False), ('{"summary":"private-value"}', True)])
+def test_json_failure_diagnostics_distinguish_syntax_from_schema_without_content(generated, json_valid):
+    error = APIError("JSON validation failed", request=httpx.Request("POST", "https://api.groq.com/test"),
+                     body={"error": {"failed_generation": generated}})
+    details = agent._provider_validation_details(error, report=True)
+
+    assert details["generated_json_valid"] is json_valid
+    assert "private-value" not in repr(details)
+    if json_valid:
+        assert "/results" in details["generated_schema_paths"]
+        assert details["generated_validation_types"] == ["missing"]
